@@ -191,5 +191,7 @@ bool CodeScanner::openEsim()
     }
     if (ok)
         Q_EMIT opened(code);
+    else
+        Q_EMIT openFailed();
     return ok;
 }

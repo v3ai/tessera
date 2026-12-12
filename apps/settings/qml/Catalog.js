@@ -33,10 +33,10 @@ var general = [
     { id: "reset",    title: "Transfer or Reset", page: "ResetPage.qml",    glyph: "reset",    tint: "gray",   keywords: "reset all settings defaults erase" }
 ]
 
-// Pages one level below another panel: `under` is pushed first.
+// Pages below another panel: `under` is pushed first (a list: each in turn).
 var nested = [
     { id: "esim", title: "eSIM", page: "EsimPage.qml", under: "mobile", glyph: "mobile", tint: "green", keywords: "e-sim embedded sim carrier plan line switch profile eid" },
-    { id: "addesim", title: "Add eSIM", page: "AddEsimPage.qml", under: "esim", glyph: "mobile", tint: "green", keywords: "qr code scan activation code carrier transfer number lpa sm-dp" },
+    { id: "addesim", title: "Add eSIM", page: "AddEsimPage.qml", under: ["mobile", "esim"], glyph: "mobile", tint: "green", keywords: "qr code scan activation code carrier transfer number lpa sm-dp" },
     { id: "voicereplies", title: "Voice Replies", page: "VoiceRepliesPage.qml", under: "vera", glyph: "vera", tint: "indigo", keywords: "vera speak spoken reply answers silent always never aloud" },
     { id: "displaytext", title: "Display & Text Size", page: "DisplayTextPage.qml", under: "accessibility", glyph: "textsize", tint: "blue", keywords: "bold larger text button shapes on off labels contrast transparency colour" }
 ]
@@ -97,14 +97,6 @@ function find(id) {
     return null
 }
 
-// The panels above a nested one, outermost first.
-function ancestors(e) {
-    var out = []
-    for (var up = e.under ? find(e.under) : null; up; up = up.under ? find(up.under) : null)
-        out.unshift(up)
-    return out
-}
-
 function isPanel(id) { return find(id) !== null }
 function isGeneral(id) {
     for (var j = 0; j < general.length; ++j)
@@ -156,7 +148,7 @@ function search(text) {
     var i
     for (i = 0; i < panels.length; ++i) consider(panels[i], "panel", panels[i].id, "")
     for (i = 0; i < general.length; ++i) consider(general[i], "panel", general[i].id, "General")
-    for (i = 0; i < nested.length; ++i) consider(nested[i], "panel", nested[i].id, find(nested[i].under).title)
+    for (i = 0; i < nested.length; ++i) consider(nested[i], "panel", nested[i].id, find([].concat(nested[i].under).pop()).title)
     for (i = 0; i < searchOnly.length; ++i) consider(searchOnly[i], "setting", searchOnly[i].panel, searchOnly[i].parent, searchOnly[i].row)
     out.sort(function (a, b) { return a.rank - b.rank })
     return out

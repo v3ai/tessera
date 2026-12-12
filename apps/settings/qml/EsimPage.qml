@@ -2,23 +2,16 @@ import QtQuick
 import Tessera.Kit
 
 // Mobile Data > eSIM: the eSIMs on this phone's chip, the physical SIM when the phone has both, Add eSIM
-// and the EID carriers ask for. One SIM is in use at a time.
+// and the EID carriers ask for. One SIM is in use at a time. Logic: EsimService (C++).
 Page {
     id: page
     objectName: "esimPage"
     title: "eSIM"
 
     readonly property bool ready: EsimService.available
-    property bool copied: false
-
-    property string error: ""
+    readonly property bool hasSims: ready && (EsimService.count > 0 || EsimService.physicalPresent)
 
     Component.onCompleted: EsimService.refresh()
-    // "Use Now" after adding one returns here at once; say so when it does not work out.
-    Connections {
-        target: EsimService
-        function onFinished(op, ok, error, iccid) { if (op === "enable") page.error = ok ? "" : error }
-    }
 
     InsetGroupedList {
         anchors.fill: parent
@@ -32,7 +25,7 @@ Page {
             objectName: "esimUnavailable"
             visible: EsimService.status === "none" || EsimService.status === "missing"
             width: parent.width
-            height: visible ? 300 : 0
+            height: 300
             iconName: "info"
             title: "eSIM Not Available"
             message: EsimService.status === "missing"
@@ -42,9 +35,9 @@ Page {
             onAction: EsimService.refresh()
         }
 
-        Hint { visible: page.ready && (EsimService.profiles.length > 0 || EsimService.physicalPresent); mode: "header"; text: "SIMs" }
+        Hint { visible: page.hasSims; mode: "header"; text: "SIMs" }
         ListSection {
-            visible: page.ready && (EsimService.profiles.length > 0 || EsimService.physicalPresent)
+            visible: page.hasSims
             ListRow {
                 objectName: "physicalSimRow"
                 visible: EsimService.physicalPresent
@@ -52,29 +45,30 @@ Page {
                 value: EsimService.physicalActive ? "In Use" : "Use"
                 enabled: EsimService.busy === ""
                 selectable: !EsimService.physicalActive
-                onClicked: { KitHaptics.selection(); EsimService.usePhysicalSim() }
+                onClicked: EsimService.usePhysicalSim()
             }
             Repeater {
-                model: EsimService.profiles
+                model: EsimService.lines
                 delegate: ListRow {
-                    required property var modelData
-                    objectName: "esim-" + modelData.iccid
-                    title: modelData.title
-                    subtitle: modelData.plan !== modelData.title ? modelData.plan : ""
-                    value: modelData.enabled ? (EsimService.physicalActive ? "On" : "In Use") : "Off"
+                    required property string iccid
+                    required property string plan
+                    required property bool active
+                    required title
+                    objectName: "esim-" + iccid
+                    subtitle: plan
+                    value: !active ? "Off" : (EsimService.physicalActive ? "On" : "In Use")
                     chevron: true
-                    onClicked: page.stack.push(Qt.resolvedUrl("EsimProfilePage.qml"), { iccid: modelData.iccid })
+                    onClicked: page.stack.push(Qt.resolvedUrl("EsimProfilePage.qml"), { iccid: iccid })
                 }
             }
         }
         Hint {
-            visible: page.ready && EsimService.profiles.length > 0
+            visible: page.ready && EsimService.count > 0
             mode: "footer"
             text: "One SIM is used at a time. Calls, messages and data go through the one in use."
         }
-
         Hint { visible: EsimService.busy === "enable"; text: "Turning on…" }
-        Hint { objectName: "esimListError"; text: page.error; color: KitTheme.red }
+        Hint { objectName: "esimListError"; text: EsimService.switchError; color: KitTheme.red }
 
         ListSection {
             visible: page.ready
@@ -92,21 +86,10 @@ Page {
                 objectName: "eidRow"
                 title: "EID"
                 subtitle: EsimService.eid
-                value: page.copied ? "Copied" : "Copy"
-                onClicked: {
-                    clip.text = EsimService.eid
-                    clip.selectAll()
-                    clip.copy()
-                    KitHaptics.impact(KitHaptics.Light)
-                    page.copied = true
-                    copiedTimer.restart()
-                }
+                value: EsimService.eidCopied ? "Copied" : "Copy"
+                onClicked: EsimService.copyEid()
             }
         }
         Hint { visible: page.ready; mode: "footer"; text: "Your carrier may ask for the EID and the IMEI (in About) to move your number to this phone." }
     }
-
-    // Clipboard without QtQuick.Controls: an invisible text field copies its selection.
-    TextEdit { id: clip; visible: false }
-    Timer { id: copiedTimer; interval: 1500; onTriggered: page.copied = false }
 }

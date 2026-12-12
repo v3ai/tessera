@@ -58,6 +58,7 @@ Q_SIGNALS:
     void activeChanged();
     void esimCodeChanged();
     void opened(const QString &code);
+    void openFailed();
 
 private:
     void onFrame(const QVideoFrame &frame);

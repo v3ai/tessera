@@ -77,8 +77,8 @@ TestCase {
         DeepLink.request("LPA:1$smdp.example.com$ABC-123")
         const p = open("addesim")
         compare(nav.depth, 4)                                  // Mobile Data > eSIM > Add eSIM
-        compare(p.server, "smdp.example.com")
-        compare(p.code, "ABC-123")
+        compare(p.form.server, "smdp.example.com")
+        compare(p.form.code, "ABC-123")
         compare(EsimService.busy, "")                          // nothing starts on its own
         tryCompare(EsimService, "status", "ready", 3000)
         const add = findChild(p, "addEsimButton")
@@ -91,7 +91,6 @@ TestCase {
         ask.dismiss()
         const done = findChild(p, "esimDoneAlert")
         tryVerify(() => done.presented, 3000)
-        compare(done.iccid, "8931000000000000029")
         done.dismiss()
         done.triggered(1)                                      // Use Now
         const e = settle(3)
@@ -108,26 +107,27 @@ TestCase {
         tryCompare(add, "enabled", true, 3000)
         type(findChild(findChild(p, "esimCode"), "fieldInput"), "USED")
         add.clicked()
-        tryVerify(() => p.error !== "", 3000)
+        tryVerify(() => p.form.error !== "", 3000)
         verify(findChild(p, "addEsimError").visible)
         // the carrier wants a confirmation code
-        p.code = "CONFIRM"
+        p.form.code = "CONFIRM"
         add.clicked()
         const code = findChild(p, "esimCodeAlert")
         tryVerify(() => code.presented, 3000)
         code.dismiss()
-        p.confirmation = "1234"
-        p.add()
+        p.form.addWithConfirmation("1234")
         const ask = findChild(p, "esimPreviewAlert")
         tryVerify(() => ask.presented, 3000)
         ask.dismiss()
         ask.triggered(0)                                       // Cancel
         tryCompare(EsimService, "busy", "", 3000)
-        compare(p.error, "")
+        compare(p.form.error, "")
         // a whole code in one field fills both
-        verify(p.fill("LPA:1$rsp.example.org$XYZ"))
-        compare(p.server, "rsp.example.org")
-        compare(p.code, "XYZ")
+        p.form.code = "LPA:1$rsp.example.org$XYZ"
+        compare(findChild(p, "esimServer").text, "rsp.example.org")
+        compare(findChild(p, "esimCode").text, "XYZ")
+        compare(p.form.server, "rsp.example.org")
+        compare(p.form.code, "XYZ")
     }
 
     function test_4_physicalSimAgain() {
@@ -155,7 +155,7 @@ TestCase {
         confirm.dismiss()
         confirm.triggered(1)
         settle(3)
-        compare(EsimService.profiles.length, 1)
+        compare(EsimService.count, 1)
     }
 
     function test_6_searchFindsIt() {

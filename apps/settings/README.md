@@ -84,7 +84,7 @@ A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle 
 
 ## eSIM
 
-Mobile Data > eSIM (`EsimPage`, `EsimProfilePage`, `AddEsimPage`) on `EsimService`, which runs
+Mobile Data > eSIM (`EsimPage`, `EsimProfilePage`, `AddEsimPage`; logic in `EsimForm`, `EsimLine` and the row model `EsimModel`) on `EsimService`, which runs
 [lpac](https://github.com/estkme-group/lpac) (Alpine package `lpac`, `$TESSERA_LPAC` overrides the path), one process per
 operation and one at a time, and reads its JSON lines.
 

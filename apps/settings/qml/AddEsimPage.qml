@@ -2,72 +2,30 @@ import QtQuick
 import Tessera.Kit
 
 // eSIM > Add eSIM: scan the carrier's QR code (the Camera app hands it back as an LPA: link) or type its
-// details. The carrier's name is shown before anything is installed.
+// details. The carrier's name is shown before anything is installed. Logic: EsimForm (C++).
 Page {
     id: page
     objectName: "addEsimPage"
     title: "Add eSIM"
+    readonly property EsimForm form: esimForm
 
-    property string server: ""
-    property string code: ""
-    property string confirmation: ""
-    property string error: ""
-    readonly property bool working: EsimService.busy === "download"
-    readonly property bool valid: EsimService.validDetails(server, code)
-
-    // A whole activation code (QR text, link, paste) fills every field.
-    function fill(text) {
-        const c = EsimService.parse(text)
-        if (!c.valid)
-            return false
-        server = c.server
-        code = c.matchingId
-        error = ""
-        return true
+    EsimForm {
+        id: esimForm
+        service: EsimService
+        link: DeepLink.takeActivationCode()
+        onQuestion: questionAlert.present()
+        onConfirmationNeeded: codeAlert.present()
+        onAdded: doneAlert.present()
+        onClosed: page.stack.pop()
     }
-    function add() {
-        if (!valid || EsimService.busy !== "" || !EsimService.available)
-            return
-        error = ""
-        EsimService.download(server, code, confirmation)
-    }
-
-    Component.onCompleted: {
-        EsimService.refresh()
-        const link = DeepLink.takeActivationCode()
-        if (link !== "" && !fill(link))
-            error = "This is not a valid eSIM code. Check it with your carrier."
-    }
-    Component.onDestruction: if (working) EsimService.cancel()
-
-    Connections {
-        target: EsimService
-        function onPreviewReady(title, plan) {
-            previewAlert.carrier = title
-            previewAlert.plan = plan
-            previewAlert.present()
-        }
-        function onCodeNeeded() { codeAlert.present() }
-        function onFinished(op, ok, error, iccid) {
-            if (op !== "download")
-                return
-            page.error = ok ? "" : error
-            if (ok) {
-                KitHaptics.notification(KitHaptics.Success)
-                doneAlert.iccid = iccid
-                doneAlert.present()
-            } else if (error !== "") {
-                KitHaptics.notification(KitHaptics.Error)
-            }
-        }
-    }
+    Component.onCompleted: EsimService.refresh()
 
     trailing: NavButton {
         objectName: "addEsimButton"
         text: "Add"
         bold: true
-        enabled: page.valid && EsimService.available && EsimService.busy === ""
-        onClicked: page.add()
+        enabled: esimForm.canAdd
+        onClicked: esimForm.add()
     }
 
     InsetGroupedList {
@@ -80,88 +38,85 @@ Page {
         }
 
         ListSection {
-            visible: KitDevice.hasCamera && !page.working
-            ButtonRow {
-                objectName: "scanEsimRow"
-                text: "Scan QR Code"
-                onClicked: if (!EsimService.openScanner()) page.error = "The camera could not be opened."
-            }
+            visible: KitDevice.hasCamera && !esimForm.working
+            ButtonRow { objectName: "scanEsimRow"; text: "Scan QR Code"; onClicked: esimForm.scan() }
         }
         Hint {
-            visible: KitDevice.hasCamera && !page.working
+            visible: KitDevice.hasCamera && !esimForm.working
             mode: "footer"
             text: "Opens the camera. Point it at your carrier's QR code and tap Add eSIM."
         }
 
-        Hint { visible: !page.working; mode: "header"; text: "Enter Details" }
+        Hint { visible: !esimForm.working; mode: "header"; text: "Enter Details" }
         ListSection {
-            visible: !page.working
+            visible: !esimForm.working
+            // The form writes back (a pasted whole code is taken apart), so no plain `text:` bindings:
+            // typing would end them.
             FieldRow {
                 id: serverField
                 objectName: "esimServer"
                 label: "Address"
                 placeholder: "smdp.example.com"
-                text: page.server
-                onTextEdited: (t) => { if (!page.fill(t)) page.server = t }
+                onTextEdited: (t) => esimForm.server = t
+                Binding { target: serverField; property: "text"; value: esimForm.server }
             }
             FieldRow {
+                id: codeField
                 objectName: "esimCode"
                 label: "Code"
                 placeholder: "Activation code"
-                text: page.code
-                onTextEdited: (t) => { if (!page.fill(t)) page.code = t }
+                onTextEdited: (t) => esimForm.code = t
+                Binding { target: codeField; property: "text"; value: esimForm.code }
             }
             FieldRow {
+                id: confirmationField
                 objectName: "esimConfirmation"
                 label: "Confirmation"
                 placeholder: "If you were given one"
-                text: page.confirmation
-                onTextEdited: (t) => page.confirmation = t
-                onAccepted: page.add()
+                onTextEdited: (t) => esimForm.confirmation = t
+                Binding { target: confirmationField; property: "text"; value: esimForm.confirmation }
+                onAccepted: esimForm.add()
             }
         }
         Hint {
-            visible: !page.working
+            visible: !esimForm.working
             mode: "footer"
             text: "Your carrier calls the address SM-DP+. You can also paste a whole code that starts with LPA:1$. Use Wi-Fi if you can."
         }
-        Hint { objectName: "addEsimError"; visible: text !== "" && !page.working; text: page.error; color: KitTheme.red }
+        Hint { objectName: "addEsimError"; text: esimForm.working ? "" : esimForm.error; color: KitTheme.red }
 
-        Item { width: 1; height: page.working ? KitTheme.spacing.l : 0 }
         Item {
-            visible: page.working
+            visible: esimForm.working
             width: parent.width
-            height: visible ? bar.implicitHeight + 2 * KitTheme.spacing.m : 0
+            height: bar.implicitHeight + 2 * KitTheme.spacing.l
             ProgressBar {
                 id: bar
                 objectName: "esimProgress"
                 x: KitTheme.margin
-                y: KitTheme.spacing.m
+                y: KitTheme.spacing.l
                 width: parent.width - 2 * x
                 progress: EsimService.progress
                 label: EsimService.canCancel ? "Asking the carrier" : "Installing"
             }
         }
         Hint {
-            visible: page.working
+            visible: esimForm.working
             text: EsimService.canCancel ? "This can take a minute." : "Keep the phone on until this is done."
         }
         ListSection {
-            visible: page.working && EsimService.canCancel
+            visible: esimForm.working && EsimService.canCancel
             ButtonRow { objectName: "cancelEsimRow"; text: "Cancel"; onClicked: EsimService.cancel() }
         }
     }
 
     Alert {
-        id: previewAlert
+        id: questionAlert
         objectName: "esimPreviewAlert"
-        property string carrier
-        property string plan
         anchors.fill: parent
-        title: "Add “" + carrier + "”?"
-        message: (plan !== "" ? plan + "\n\n" : "") + "The eSIM is installed on this phone. Most codes work only once."
+        title: "Add “" + esimForm.carrier + "”?"
+        message: (esimForm.plan !== "" ? esimForm.plan + "\n\n" : "") + "Most codes work only once. If you cancel now, your carrier may have to give you a new one."
         actions: [{ text: "Cancel" }, { text: "Add", bold: true }]
-        onTriggered: (i) => EsimService.answerPreview(i === 1)
+        onTriggered: (i) => esimForm.answer(i === 1)
     }
     Alert {
         id: codeAlert
@@ -172,25 +127,16 @@ Page {
         textFields: [{ placeholder: "Code" }]
         requiresText: true
         actions: [{ text: "Cancel" }, { text: "Continue", bold: true }]
-        onTriggered: (i) => {
-            if (i !== 1)
-                return
-            page.confirmation = codeAlert.fieldText(0)
-            page.add()
-        }
+        onTriggered: (i) => i === 1 && esimForm.addWithConfirmation(codeAlert.fieldText(0))
     }
     Alert {
         id: doneAlert
         objectName: "esimDoneAlert"
-        property string iccid
         anchors.fill: parent
+        haptic: "success"
         title: "eSIM Added"
         message: "Use it now? The phone stops using the SIM that is in use."
         actions: [{ text: "Not Now", role: "cancel" }, { text: "Use Now", bold: true }]
-        onTriggered: (i) => {
-            if (i === 1)
-                EsimService.enable(doneAlert.iccid)
-            page.stack.pop()
-        }
+        onTriggered: (i) => esimForm.finish(i === 1)
     }
 }

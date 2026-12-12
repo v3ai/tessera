@@ -5,7 +5,9 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QClipboard>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -648,12 +650,6 @@ private:
     bool m_cancelled = false;
 };
 
-QVariantMap toMap(const EsimProfile &p)
-{
-    return {{QStringLiteral("iccid"), p.iccid}, {QStringLiteral("title"), p.title()}, {QStringLiteral("nickname"), p.nickname},
-            {QStringLiteral("provider"), p.provider}, {QStringLiteral("plan"), p.plan}, {QStringLiteral("enabled"), p.enabled}};
-}
-
 } // namespace
 
 namespace settingsapp {
@@ -662,6 +658,60 @@ std::unique_ptr<EsimBackend> makeLpacEsimBackend(const QString &tool, int settle
 } // namespace settingsapp
 
 // ---------------------------------------------------------------- service
+
+QVariant EsimModel::data(const QModelIndex &index, int role) const
+{
+    if (!checkIndex(index, CheckIndexOption::IndexIsValid))
+        return {};
+    const EsimProfile &p = m_list.at(index.row());
+    switch (role) {
+    case IccidRole: return p.iccid;
+    case TitleRole: return p.title();
+    case PlanRole: return p.plan == p.title() ? QString() : p.plan;
+    case ActiveRole: return p.enabled;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> EsimModel::roleNames() const
+{
+    return {{IccidRole, "iccid"}, {TitleRole, "title"}, {PlanRole, "plan"}, {ActiveRole, "active"}};
+}
+
+void EsimModel::setList(const QList<EsimProfile> &list)
+{
+    const auto find = [](const QList<EsimProfile> &in, const QString &iccid, int from) {
+        for (int i = from; i < in.size(); ++i)
+            if (in.at(i).iccid == iccid)
+                return i;
+        return -1;
+    };
+    for (int i = int(m_list.size()) - 1; i >= 0; --i) {
+        if (find(list, m_list.at(i).iccid, 0) < 0) {
+            beginRemoveRows({}, i, i);
+            m_list.removeAt(i);
+            endRemoveRows();
+        }
+    }
+    for (int i = 0; i < list.size(); ++i) {
+        const int at = find(m_list, list.at(i).iccid, i);
+        if (at < 0) {
+            beginInsertRows({}, i, i);
+            m_list.insert(i, list.at(i));
+            endInsertRows();
+            continue;
+        }
+        if (at > i) {
+            beginMoveRows({}, at, at, {}, i);
+            m_list.move(at, i);
+            endMoveRows();
+        }
+        if (!(m_list.at(i) == list.at(i))) {
+            m_list[i] = list.at(i);
+            Q_EMIT dataChanged(index(i), index(i));
+        }
+    }
+}
 
 EsimService *EsimService::create(QQmlEngine *engine, QJSEngine *)
 {
@@ -679,7 +729,7 @@ EsimService::EsimService(std::unique_ptr<EsimBackend> backend, MobileService *mo
         m_chip = chip;
         m_eid = eid;
         if (chip != EsimBackend::Ready)
-            m_profiles.clear();
+            m_lines.setList({});
         Q_EMIT changed();
     });
     connect(m_b.get(), &EsimBackend::profilesRead, this, [this](const QList<EsimProfile> &list) {
@@ -688,9 +738,9 @@ EsimService::EsimService(std::unique_ptr<EsimBackend> backend, MobileService *mo
         // The new one, for finished("download").
         if (m_busy == QLatin1String("download"))
             for (const EsimProfile &p : std::as_const(sorted))
-                if (std::none_of(m_profiles.cbegin(), m_profiles.cend(), [&p](const EsimProfile &o) { return o.iccid == p.iccid; }))
+                if (!profile(p.iccid))
                     m_opIccid = p.iccid;
-        m_profiles = sorted;
+        m_lines.setList(sorted);
         Q_EMIT changed();
     });
     connect(m_b.get(), &EsimBackend::progress, this, [this](double v) {
@@ -702,6 +752,12 @@ EsimService::EsimService(std::unique_ptr<EsimBackend> backend, MobileService *mo
         Q_EMIT previewReady(p.title(), p.plan == p.title() ? QString() : p.plan);
     });
     connect(m_b.get(), &EsimBackend::finished, this, &EsimService::end);
+    m_eidCopied.setSingleShot(true);
+    m_eidCopied.setInterval(1500);
+    m_slotSettling.setSingleShot(true);
+    m_slotSettling.setInterval(15000);
+    connect(&m_slotSettling, &QTimer::timeout, this, &EsimService::changed);
+    connect(&m_eidCopied, &QTimer::timeout, this, &EsimService::eidCopiedChanged);
     if (m_mobile)
         connect(m_mobile, &MobileService::changed, this, &EsimService::changed);
 }
@@ -719,25 +775,38 @@ QString EsimService::status() const
     return QStringLiteral("searching");
 }
 
-QVariantList EsimService::profiles() const
+const EsimProfile *EsimService::profile(const QString &iccid) const
 {
-    QVariantList out;
-    for (const EsimProfile &p : m_profiles)
-        out << toMap(p);
-    return out;
+    for (const EsimProfile &p : profiles())
+        if (p.iccid == iccid)
+            return &p;
+    return nullptr;
 }
 
-QVariantMap EsimService::profile(const QString &iccid) const
+QString EsimService::summary() const
 {
-    for (const EsimProfile &p : m_profiles)
-        if (p.iccid == iccid)
-            return toMap(p);
-    return {};
+    if (m_chip == EsimBackend::NoChip || m_chip == EsimBackend::NoTool)
+        return QStringLiteral("Not Available");
+    if (!available())
+        return {};
+    const QString active = activeTitle();
+    if (!active.isEmpty())
+        return active;
+    return count() > 0 ? QStringLiteral("Off") : QStringLiteral("Add");
+}
+
+void EsimService::copyEid()
+{
+    if (m_eid.isEmpty())
+        return;
+    QGuiApplication::clipboard()->setText(m_eid);
+    m_eidCopied.start();
+    Q_EMIT eidCopiedChanged();
 }
 
 QString EsimService::activeIccid() const
 {
-    for (const EsimProfile &p : m_profiles)
+    for (const EsimProfile &p : profiles())
         if (p.enabled)
             return p.iccid;
     return {};
@@ -747,7 +816,7 @@ QString EsimService::activeTitle() const
 {
     if (physicalActive())
         return {};
-    for (const EsimProfile &p : m_profiles)
+    for (const EsimProfile &p : profiles())
         if (p.enabled)
             return p.title();
     return {};
@@ -767,7 +836,7 @@ bool EsimService::physicalActive() const
     const QList<SimSlot> s = simSlots();
     const int esim = pickEsimSlot(s, activeIccid());
     const int physical = esim > 0 ? pickPhysicalSlot(s, esim) : 0;
-    return physical > 0 && m_mobile->modemInfo().primarySlot == physical;
+    return physical > 0 && primarySlot() == physical;
 }
 
 bool EsimService::canCancel() const
@@ -787,18 +856,6 @@ void EsimService::refresh()
     m_b->refresh(pickEsimSlot(simSlots(), activeIccid()));
 }
 
-QVariantMap EsimService::parse(const QString &text)
-{
-    const ActivationCode c = parseActivationCode(text);
-    return {{QStringLiteral("valid"), c.valid}, {QStringLiteral("server"), c.server}, {QStringLiteral("matchingId"), c.matchingId},
-            {QStringLiteral("confirmationRequired"), c.confirmationRequired}};
-}
-
-bool EsimService::validDetails(const QString &server, const QString &matchingId)
-{
-    return validEsimServer(server.trimmed()) && validMatchingId(matchingId.trimmed());
-}
-
 bool EsimService::begin(const QString &op, const QString &iccid)
 {
     if (!m_busy.isEmpty() || !available())
@@ -808,6 +865,7 @@ bool EsimService::begin(const QString &op, const QString &iccid)
     m_previewing = false;
     m_progress = 0;
     m_busy = op;
+    m_switchError.clear();
     Q_EMIT busyChanged();
     Q_EMIT progressChanged();
     return true;
@@ -821,6 +879,8 @@ void EsimService::end(const QString &op, bool ok, const QString &error, bool nee
     m_progress = ok && op == QLatin1String("download") ? 1 : 0;
     if (ok)
         followSlot(op);
+    else if (op == QLatin1String("enable"))
+        m_switchError = error;
     Q_EMIT busyChanged();
     Q_EMIT progressChanged();
     Q_EMIT changed();
@@ -839,7 +899,7 @@ void EsimService::followSlot(const QString &op)
     const int esim = pickEsimSlot(s, op == QLatin1String("enable") ? m_opIccid : activeIccid());
     if (esim == 0)
         return;
-    const int primary = m_mobile->modemInfo().primarySlot;
+    const int primary = primarySlot();
     if (op == QLatin1String("enable") && primary != esim) {
         switchSlot(esim);
     } else if (m_opWasActive && (op == QLatin1String("disable") || op == QLatin1String("remove")) && primary == esim) {
@@ -851,14 +911,23 @@ void EsimService::followSlot(const QString &op)
 // The modem restarts on its new slot; the chip can then answer under another slot number, so look again.
 void EsimService::switchSlot(int slot)
 {
+    m_wantedSlot = slot;
+    m_slotSettling.start();
     m_mobile->useSlot(slot);
+    Q_EMIT changed();
     QTimer::singleShot(6000, this, &EsimService::refresh);
+}
+
+// The switch takes the modem some seconds; until then the pages show where it is going.
+int EsimService::primarySlot() const
+{
+    return m_slotSettling.isActive() ? m_wantedSlot : (m_mobile ? m_mobile->modemInfo().primarySlot : 0);
 }
 
 bool EsimService::download(const QString &server, const QString &matchingId, const QString &confirmation)
 {
     const QString s = server.trimmed(), id = matchingId.trimmed();
-    if (!validDetails(s, id) || !begin(QStringLiteral("download"), QString()))
+    if (!validEsimServer(s) || !validMatchingId(id) || !begin(QStringLiteral("download"), QString()))
         return false;
     m_b->download(s, id, confirmation.trimmed(), m_mobile ? m_mobile->imei() : QString());
     return true;
@@ -868,11 +937,11 @@ bool EsimService::enable(const QString &iccid)
 {
     // Already on but the modem runs the other slot: only the slot has to change.
     if (m_busy.isEmpty() && !iccid.isEmpty() && iccid == activeIccid()) {
-        if (const int esim = pickEsimSlot(simSlots(), iccid); esim > 0 && m_mobile && m_mobile->modemInfo().primarySlot != esim)
+        if (const int esim = pickEsimSlot(simSlots(), iccid); esim > 0 && m_mobile && primarySlot() != esim)
             switchSlot(esim);
         return true;
     }
-    if (profile(iccid).isEmpty() || !begin(QStringLiteral("enable"), iccid))
+    if (!profile(iccid) || !begin(QStringLiteral("enable"), iccid))
         return false;
     m_b->enable(iccid);
     return true;
@@ -880,7 +949,7 @@ bool EsimService::enable(const QString &iccid)
 
 bool EsimService::disable(const QString &iccid)
 {
-    if (profile(iccid).isEmpty() || !begin(QStringLiteral("disable"), iccid))
+    if (!profile(iccid) || !begin(QStringLiteral("disable"), iccid))
         return false;
     m_b->disable(iccid);
     return true;
@@ -888,7 +957,7 @@ bool EsimService::disable(const QString &iccid)
 
 bool EsimService::remove(const QString &iccid)
 {
-    if (profile(iccid).isEmpty() || !begin(QStringLiteral("remove"), iccid))
+    if (!profile(iccid) || !begin(QStringLiteral("remove"), iccid))
         return false;
     m_b->remove(iccid, m_opWasActive);
     return true;
@@ -900,7 +969,7 @@ bool EsimService::rename(const QString &iccid, const QString &name)
     QString n = name.simplified();
     while (n.toUtf8().size() > 64)
         n.chop(1);
-    if (profile(iccid).isEmpty() || !begin(QStringLiteral("rename"), iccid))
+    if (!profile(iccid) || !begin(QStringLiteral("rename"), iccid))
         return false;
     m_b->rename(iccid, n);
     return true;
@@ -940,4 +1009,234 @@ bool EsimService::openScanner()
     m << QStringLiteral("org.tessera.Camera");
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
     return r.type() == QDBusMessage::ReplyMessage && r.arguments().value(0).toBool();
+}
+
+// ---------------------------------------------------------------- the pages
+
+EsimForm::EsimForm(QObject *parent)
+    : QObject(parent)
+{
+}
+
+EsimForm::~EsimForm()
+{
+    if (working())
+        m_service->cancel();
+}
+
+void EsimForm::setService(EsimService *service)
+{
+    if (m_service == service)
+        return;
+    if (m_service)
+        m_service->disconnect(this);
+    m_service = service;
+    if (service) {
+        connect(service, &EsimService::changed, this, &EsimForm::changed);
+        connect(service, &EsimService::busyChanged, this, &EsimForm::changed);
+        connect(service, &EsimService::previewReady, this, [this](const QString &title, const QString &plan) {
+            m_carrier = title;
+            m_plan = plan;
+            Q_EMIT changed();
+            Q_EMIT question();
+        });
+        connect(service, &EsimService::codeNeeded, this, &EsimForm::confirmationNeeded);
+        connect(service, &EsimService::finished, this, [this](const QString &op, bool ok, const QString &error, const QString &iccid) {
+            if (op != QLatin1String("download"))
+                return;
+            setError(ok ? QString() : error);
+            if (ok) {
+                m_iccid = iccid;
+                Q_EMIT added();
+            }
+        });
+    }
+    Q_EMIT serviceChanged();
+    Q_EMIT changed();
+}
+
+bool EsimForm::fill(const QString &text)
+{
+    const ActivationCode c = parseActivationCode(text);
+    if (!c.valid)
+        return false;
+    m_server = c.server;
+    m_code = c.matchingId;
+    m_wantsConfirmation = c.confirmationRequired;
+    m_error.clear();
+    Q_EMIT changed();
+    return true;
+}
+
+void EsimForm::setLink(const QString &text)
+{
+    if (m_link == text)
+        return;
+    m_link = text;
+    if (!fill(text))
+        setError(esimErrorText(QStringLiteral("activation_code"), QString()));
+}
+
+void EsimForm::setServer(const QString &text)
+{
+    if (m_server == text || fill(text))
+        return;
+    m_server = text;
+    Q_EMIT changed();
+}
+
+void EsimForm::setCode(const QString &text)
+{
+    if (m_code == text || fill(text))
+        return;
+    m_code = text;
+    Q_EMIT changed();
+}
+
+void EsimForm::setConfirmation(const QString &text)
+{
+    if (m_confirmation == text)
+        return;
+    m_confirmation = text;
+    Q_EMIT changed();
+}
+
+void EsimForm::setError(const QString &text)
+{
+    m_error = text;
+    Q_EMIT changed();
+}
+
+bool EsimForm::canAdd() const
+{
+    return m_service && m_service->available() && m_service->busy().isEmpty() && validEsimServer(m_server.trimmed())
+        && validMatchingId(m_code.trimmed());
+}
+
+bool EsimForm::working() const { return m_service && m_service->busy() == QLatin1String("download"); }
+
+void EsimForm::add()
+{
+    if (!canAdd())
+        return;
+    setError({});
+    if (m_wantsConfirmation && m_confirmation.trimmed().isEmpty()) {
+        Q_EMIT confirmationNeeded();
+        return;
+    }
+    m_service->download(m_server, m_code, m_confirmation);
+}
+
+void EsimForm::addWithConfirmation(const QString &code)
+{
+    setConfirmation(code);
+    add();
+}
+
+void EsimForm::answer(bool accept)
+{
+    if (m_service)
+        m_service->answerPreview(accept);
+}
+
+void EsimForm::scan()
+{
+    if (m_service && !m_service->openScanner())
+        setError(QStringLiteral("The camera could not be opened."));
+}
+
+void EsimForm::finish(bool useNow)
+{
+    if (useNow && m_service)
+        m_service->enable(m_iccid);
+    Q_EMIT closed();
+}
+
+EsimLine::EsimLine(QObject *parent)
+    : QObject(parent)
+{
+}
+
+void EsimLine::setService(EsimService *service)
+{
+    if (m_service == service)
+        return;
+    if (m_service)
+        m_service->disconnect(this);
+    m_service = service;
+    if (service) {
+        connect(service, &EsimService::changed, this, &EsimLine::reload);
+        connect(service, &EsimService::busyChanged, this, &EsimLine::changed);
+        connect(service, &EsimService::finished, this, [this](const QString &op, bool ok, const QString &error, const QString &iccid) {
+            if (iccid != m_iccid)
+                return;
+            m_error = ok ? QString() : error;
+            Q_EMIT changed();
+            if (ok && op == QLatin1String("remove"))
+                Q_EMIT removed();
+        });
+    }
+    reload();
+}
+
+void EsimLine::setIccid(const QString &iccid)
+{
+    if (m_iccid == iccid)
+        return;
+    m_iccid = iccid;
+    reload();
+}
+
+void EsimLine::reload()
+{
+    if (const EsimProfile *p = m_service ? m_service->profile(m_iccid) : nullptr)
+        m_profile = *p;
+    Q_EMIT changed();
+}
+
+bool EsimLine::inUse() const
+{
+    if (!m_service)
+        return false;
+    if (m_service->busy() == QLatin1String("enable"))
+        return m_service->busyIccid() == m_iccid;
+    if (m_service->busy() == QLatin1String("disable") && m_service->busyIccid() == m_iccid)
+        return false;
+    return m_profile.enabled && !m_service->physicalActive();
+}
+
+QString EsimLine::status() const
+{
+    const QString op = m_service ? m_service->busy() : QString();
+    if (op == QLatin1String("enable"))
+        return QStringLiteral("Turning on…");
+    if (op == QLatin1String("disable"))
+        return QStringLiteral("Turning off…");
+    if (op == QLatin1String("remove"))
+        return QStringLiteral("Deleting…");
+    return inUse() ? QStringLiteral("It can take a minute until the network shows up. If it does not, restart the phone.")
+                   : QStringLiteral("Turning this on stops the SIM that is in use now.");
+}
+
+void EsimLine::setInUse(bool on)
+{
+    if (!m_service)
+        return;
+    m_error.clear();
+    if (!(on ? m_service->enable(m_iccid) : m_service->disable(m_iccid)))
+        Q_EMIT changed();
+}
+
+void EsimLine::rename(const QString &name)
+{
+    if (m_service && name.trimmed() != m_profile.nickname)
+        m_service->rename(m_iccid, name);
+}
+
+void EsimLine::remove()
+{
+    if (!m_service)
+        return;
+    m_error.clear();
+    m_service->remove(m_iccid);
 }

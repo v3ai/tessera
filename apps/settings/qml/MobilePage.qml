@@ -135,15 +135,7 @@ Page {
             ListRow {
                 objectName: "esimRow"
                 title: "eSIM"
-                value: {
-                    if (EsimService.status === "none" || EsimService.status === "missing")
-                        return "Not Available"
-                    if (!EsimService.available)
-                        return ""
-                    if (EsimService.activeTitle !== "")
-                        return EsimService.activeTitle
-                    return EsimService.profiles.length > 0 ? "Off" : "Add"
-                }
+                value: EsimService.summary
                 chevron: true
                 onClicked: page.stack.push(Qt.resolvedUrl("EsimPage.qml"))
             }

@@ -208,10 +208,9 @@ private Q_SLOTS:
         ready(*s);
         QCOMPARE(s->eid(), QString("89049032000000000000000000012345"));
         QCOMPARE(s->profiles().size(), 1);                  // the test profile is not a line
-        const QVariantMap p = s->profiles().first().toMap();
-        QCOMPARE(p.value("title").toString(), QString("Vera Travel"));
-        QCOMPARE(p.value("enabled").toBool(), true);
-        QCOMPARE(s->activeTitle(), QString("Vera Travel"));
+        QCOMPARE(s->profiles().first().title(), QString("Vera Travel"));
+        QCOMPARE(s->profiles().first().enabled, true);
+        QCOMPARE(s->summary(), QString("Vera Travel"));
         const QStringList calls = log();
         QCOMPARE(calls.value(0), QString("qmi_qrtr 1 chip info"));
         QCOMPARE(calls.value(1), QString("qmi_qrtr 2 chip info"));
@@ -354,6 +353,78 @@ private Q_SLOTS:
         QVERIFY(QFile::remove(m_dir->filePath("offline")));
         s->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(log().filter("notification").size() > before, kWait);
+    }
+
+    // ---- the pages' models
+
+    // Rows move and change in place; nothing is rebuilt.
+    void listKeepsItsRows()
+    {
+        const EsimProfile a{"1", {}, "A", {}, true}, b{"2", {}, "B", {}, false}, d{"3", {}, "C", {}, false};
+        EsimModel m;
+        m.setList({a, b});
+        QSignalSpy reset(&m, &QAbstractItemModel::modelReset), inserted(&m, &QAbstractItemModel::rowsInserted),
+            moved(&m, &QAbstractItemModel::rowsMoved), removed(&m, &QAbstractItemModel::rowsRemoved), data(&m, &QAbstractItemModel::dataChanged);
+        m.setList({a, b});
+        QCOMPARE(data.count() + inserted.count() + moved.count() + removed.count(), 0);
+        m.setList({b, a, d});
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(inserted.count(), 1);
+        EsimProfile named = b;
+        named.nickname = "Work";
+        m.setList({named, d});
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(data.count(), 1);
+        QCOMPARE(m.data(m.index(0), EsimModel::TitleRole).toString(), QString("Work"));
+        QCOMPARE(m.data(m.index(1), EsimModel::IccidRole).toString(), QString("3"));
+        QCOMPARE(reset.count(), 0);
+    }
+
+    void formTakesCodesApart()
+    {
+        auto s = make();
+        ready(*s);
+        EsimForm f;
+        f.setService(s.get());
+        QVERIFY(!f.canAdd());
+        f.setLink("LPA:1$smdp.example.com$ABC");
+        QCOMPARE(f.server(), QString("smdp.example.com"));
+        QCOMPARE(f.code(), QString("ABC"));
+        QVERIFY(f.canAdd());
+        QCOMPARE(s->busy(), QString());                    // a link starts nothing
+        f.setServer("LPA:1$rsp.example.org$XYZ$$1");       // pasted into the wrong field
+        QCOMPARE(f.server(), QString("rsp.example.org"));
+        QCOMPARE(f.code(), QString("XYZ"));
+        // This code says it needs a confirmation code: ask before the carrier is.
+        QSignalSpy wanted(&f, &EsimForm::confirmationNeeded);
+        f.add();
+        QCOMPARE(wanted.count(), 1);
+        QCOMPARE(s->busy(), QString());
+        QVERIFY(!logged("profile download"));
+        EsimForm bad;
+        bad.setService(s.get());
+        bad.setLink("LPA:nonsense");
+        QVERIFY(!bad.error().isEmpty());
+        QVERIFY(!bad.canAdd());
+    }
+
+    void switchFallsBackWhenTheChipRefuses()
+    {
+        put("profiles/" + kOld, "disabled|Vera Travel|Europe 10 GB|operational\n");
+        auto s = make();
+        ready(*s);
+        EsimLine line;
+        line.setService(s.get());
+        line.setIccid(kOld);
+        QCOMPARE(line.title(), QString("Vera Travel"));
+        QVERIFY(!line.inUse());
+        QVERIFY(QFile::remove(m_dir->filePath("profiles/" + kOld)));     // the chip no longer has it
+        line.setInUse(true);
+        QVERIFY(line.inUse());                             // follows the finger ...
+        QTRY_VERIFY_WITH_TIMEOUT(!line.busy(), kWait);
+        QVERIFY(!line.inUse());                            // ... until the chip says no
+        QVERIFY(!line.error().isEmpty());
+        QVERIFY(!s->switchError().isEmpty());
     }
 
     void leavingDuringTheQuestionInstallsNothing()

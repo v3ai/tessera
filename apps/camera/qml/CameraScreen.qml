@@ -1124,6 +1124,7 @@ Item {
         objectName: "codeScanner"
         active: root.running && root.cameraReady && root.mode === "photo" && !root.recording && root.countdown === 0 && !review.open
         videoSink: root.vf && root.vf.videoSink ? root.vf.videoSink : null
+        onOpenFailed: root.showMessage("Settings could not be opened")
         onEsimCodeChanged: if (esimCode !== "") KitHaptics.notification(KitHaptics.Success)
     }
     Rectangle {
@@ -1156,11 +1157,7 @@ Item {
             id: esimTap
             anchors.fill: parent
             enabled: esimPill.shown
-            onClicked: {
-                KitHaptics.selection()
-                if (!codeScanner.openEsim())
-                    root.showMessage("Settings could not be opened")
-            }
+            onClicked: codeScanner.openEsim()
         }
     }
 
