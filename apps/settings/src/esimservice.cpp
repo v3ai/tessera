@@ -968,7 +968,7 @@ bool EsimService::rename(const QString &iccid, const QString &name)
     // The chip stores at most 64 bytes of UTF-8 (SGP.22, SetNickname).
     QString n = name.simplified();
     while (n.toUtf8().size() > 64)
-        n.chop(1);
+        n.chop(n.back().isLowSurrogate() ? 2 : 1);     // never half an emoji
     if (!profile(iccid) || !begin(QStringLiteral("rename"), iccid))
         return false;
     m_b->rename(iccid, n);
