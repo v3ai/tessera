@@ -80,6 +80,11 @@ Page {
         }
     }
 
+    // The modem may be found only after the page opened.
+    readonly property bool hasModem: MobileService.available
+    onHasModemChanged: if (hasModem && EsimService.status === "idle") EsimService.refresh()
+    Component.onCompleted: if (hasModem) EsimService.refresh()
+
     InsetGroupedList {
         anchors.fill: parent
 
@@ -123,6 +128,25 @@ Page {
                 }
             }
             ListRow { title: "Phone Number"; value: MobileService.number; visible: MobileService.number !== ""; selectable: false }
+        }
+
+        ListSection {
+            visible: MobileService.available
+            ListRow {
+                objectName: "esimRow"
+                title: "eSIM"
+                value: {
+                    if (EsimService.status === "none" || EsimService.status === "missing")
+                        return "Not Available"
+                    if (!EsimService.available)
+                        return ""
+                    if (EsimService.activeTitle !== "")
+                        return EsimService.activeTitle
+                    return EsimService.profiles.length > 0 ? "Off" : "Add"
+                }
+                chevron: true
+                onClicked: page.stack.push(Qt.resolvedUrl("EsimPage.qml"))
+            }
         }
 
         Hint { visible: MobileService.available && MobileService.simPresent; mode: "header"; text: "SIM" }

@@ -1,3 +1,10 @@
+# QR codes in the preview (eSIM activation codes, src/codescanner.h); without it the camera does not scan.
+find_package(ZXing CONFIG QUIET)
+set(_camera_libs Qt6::Multimedia Qt6::DBus)
+if(ZXing_FOUND)
+    list(APPEND _camera_libs ZXing::ZXing)
+endif()
+
 tessera_add_app(
     NAME camera
     TITLE "Camera"
@@ -7,9 +14,17 @@ tessera_add_app(
     COMMENT "Take photos and record video"
     KEYWORDS camera photo video picture record
     QT Multimedia DBus
-    LIBS Qt6::Multimedia Qt6::DBus
+    LIBS ${_camera_libs}
     SHOT_SCRIPT "[{\"wait\":300},{\"tap\":[200,300]},{\"wait\":300}]"
 )
+
+if(ZXing_FOUND)
+    target_compile_definitions(tessera_app_camera PRIVATE CAMERA_HAVE_ZXING)
+    if(TARGET tessera_app_camera_tst_codescanner)
+        target_compile_definitions(tessera_app_camera_tst_codescanner PRIVATE CAMERA_TEST_ZXING)
+    endif()
+endif()
+message(STATUS "Camera: QR scanning (zxing-cpp) ${ZXing_FOUND}")
 
 # Camera check for the phone (README "Camera check"): /usr/share/tessera/camera/fp4-camera-check.sh
 # Plus the benchmark and the calibration capture (README "Diagnosing on the phone"); analyze_raw.py

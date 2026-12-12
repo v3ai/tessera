@@ -47,8 +47,9 @@ Page {
         // Pages that live below General open with General in the back stack, nested ones below theirs.
         if (Catalog.isGeneral(e.id))
             stack.push(Qt.resolvedUrl("GeneralPage.qml"))
-        else if (e.under)
-            stack.push(Qt.resolvedUrl(Catalog.find(e.under).page))
+        else
+            for (const above of Catalog.ancestors(e))
+                stack.push(Qt.resolvedUrl(above.page))
         const target = stack.push(Qt.resolvedUrl(e.page))
         if (row && target)
             highlight(target, row)

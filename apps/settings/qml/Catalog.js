@@ -6,7 +6,7 @@
 var panels = [
     { id: "wifi",          title: "Wi-Fi",                page: "WifiPage.qml",          glyph: "wifi",          tint: "blue",   keywords: "wifi wi fi wlan hotspot wireless network internet join password known networks forget" },
     { id: "bluetooth",     title: "Bluetooth",            page: "BluetoothPage.qml",     glyph: "bluetooth",     tint: "blue",   keywords: "bt wireless headphones pair devices speaker discoverable" },
-    { id: "mobile",        title: "Mobile Data",          page: "MobilePage.qml",        glyph: "mobile",        tint: "green",  keywords: "cellular sim pin carrier data roaming signal" },
+    { id: "mobile",        title: "Mobile Data",          page: "MobilePage.qml",        glyph: "mobile",        tint: "green",  keywords: "cellular sim esim pin carrier data roaming signal" },
     { id: "battery",       title: "Battery",              page: "BatteryPage.qml",       glyph: "battery",       tint: "green",  keywords: "power low power mode charge level usage" },
     { id: "general",       title: "General",              page: "GeneralPage.qml",       glyph: "general",       tint: "gray",   keywords: "about software update date time language region storage keyboard reset shut down" },
     { id: "accessibility", title: "Accessibility",        page: "AccessibilityPage.qml", glyph: "accessibility", tint: "blue",   keywords: "reduce motion larger text bold contrast transparency vision" },
@@ -35,13 +35,15 @@ var general = [
 
 // Pages one level below another panel: `under` is pushed first.
 var nested = [
+    { id: "esim", title: "eSIM", page: "EsimPage.qml", under: "mobile", glyph: "mobile", tint: "green", keywords: "e-sim embedded sim carrier plan line switch profile eid" },
+    { id: "addesim", title: "Add eSIM", page: "AddEsimPage.qml", under: "esim", glyph: "mobile", tint: "green", keywords: "qr code scan activation code carrier transfer number lpa sm-dp" },
     { id: "voicereplies", title: "Voice Replies", page: "VoiceRepliesPage.qml", under: "vera", glyph: "vera", tint: "indigo", keywords: "vera speak spoken reply answers silent always never aloud" },
     { id: "displaytext", title: "Display & Text Size", page: "DisplayTextPage.qml", under: "accessibility", glyph: "textsize", tint: "blue", keywords: "bold larger text button shapes on off labels contrast transparency colour" }
 ]
 
 // Deep-link aliases: tessera-settings:privacy, ...
 var aliases = { voice: "vera", assistant: "vera", "hey-vera": "vera", privacy: "passcode", faceunlock: "passcode", face: "passcode", sounds: "sound", dnd: "focus", "do-not-disturb": "focus", cellular: "mobile",
-                brightness: "display", appearance: "display", "software-update": "update", language: "language" }
+                "add-esim": "addesim", brightness: "display", appearance: "display", "software-update": "update", language: "language" }
 
 var searchOnly = [
     { title: "Airplane Mode",     parent: "Settings",             panel: "root",          row: "row-airplane",      glyph: "airplane",      tint: "orange", keywords: "flight offline radios" },
@@ -77,6 +79,7 @@ var searchOnly = [
     { title: "Face Unlock",       parent: "Passcode",             panel: "passcode",      row: "faceToggle",        glyph: "face",          tint: "green",  keywords: "face camera biometric unlock enrol" },
     { title: "Time Zone",         parent: "Date & Time",          panel: "datetime",      row: "zoneRow",           glyph: "clock",         tint: "blue",   keywords: "city region" },
     { title: "IMEI",              parent: "About",                panel: "about",         row: "imeiRow",           glyph: "info",          tint: "gray",   keywords: "modem serial" },
+    { title: "EID",               parent: "About",                panel: "about",         row: "eidRow",            glyph: "info",          tint: "gray",   keywords: "esim chip number carrier" },
     { title: "Device Name",       parent: "About",                panel: "about",         row: "nameRow",           glyph: "info",          tint: "gray",   keywords: "rename hostname phone name" }
 ]
 
@@ -92,6 +95,14 @@ function find(id) {
     for (var k = 0; k < nested.length; ++k)
         if (nested[k].id === id) return nested[k]
     return null
+}
+
+// The panels above a nested one, outermost first.
+function ancestors(e) {
+    var out = []
+    for (var up = e.under ? find(e.under) : null; up; up = up.under ? find(up.under) : null)
+        out.unshift(up)
+    return out
 }
 
 function isPanel(id) { return find(id) !== null }

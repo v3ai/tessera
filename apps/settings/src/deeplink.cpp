@@ -9,7 +9,9 @@
 #include <QDBusMessage>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cstdlib>
+#include <utility>
 #include <unistd.h>
 
 namespace {
@@ -20,6 +22,8 @@ const QString kService = QStringLiteral("org.tessera.Settings");
 QString DeepLink::panelOf(const QString &in)
 {
     QString s = in.trimmed();
+    if (isEsimLink(s))
+        return QStringLiteral("addesim");
     if (s.startsWith(kScheme, Qt::CaseInsensitive))
         s = s.mid(kScheme.size());
     while (s.startsWith(QLatin1Char('/')))
@@ -29,12 +33,28 @@ QString DeepLink::panelOf(const QString &in)
     return ok.match(s).hasMatch() ? s : QString();
 }
 
-QString DeepLink::panelFromArguments(const QStringList &args)
+bool DeepLink::isEsimLink(const QString &url)
+{
+    return url.startsWith(QLatin1String("lpa:"), Qt::CaseInsensitive) && url.size() <= 1024;
+}
+
+QString DeepLink::linkFromArguments(const QStringList &args)
 {
     for (const QString &a : args)
-        if (a.startsWith(kScheme, Qt::CaseInsensitive))
-            return panelOf(a);
+        if (a.startsWith(kScheme, Qt::CaseInsensitive) || isEsimLink(a))
+            return a;
     return {};
+}
+
+QString DeepLink::panelFromArguments(const QStringList &args)
+{
+    const QString link = linkFromArguments(args);
+    return link.isEmpty() ? QString() : panelOf(link);
+}
+
+QString DeepLink::takeActivationCode()
+{
+    return std::exchange(m_activationCode, QString());
 }
 
 // Runs while QCoreApplication is being constructed, before any QML is loaded: a second instance started
@@ -44,16 +64,16 @@ static void forwardToRunningInstance()
 {
     if (settingsapp::mockMode())
         return;
-    QString panel;
     const QStringList args = QCoreApplication::arguments();
-    panel = DeepLink::panelFromArguments(args);
+    const QString panel = DeepLink::panelFromArguments(args);
     if (panel.isEmpty())
         return;
+    const auto esim = std::find_if(args.cbegin(), args.cend(), [](const QString &a) { return DeepLink::isEsimLink(a); });
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected() || !bus.interface() || !bus.interface()->isServiceRegistered(kService))
         return;
     QDBusMessage m = QDBusMessage::createMethodCall(kService, QStringLiteral("/"), kService, QStringLiteral("Open"));
-    m << (kScheme + panel);
+    m << (panel == QLatin1String("addesim") && esim != args.cend() ? *esim : kScheme + panel);
     const QDBusMessage reply = bus.call(m, QDBus::Block, 2000);
     if (reply.type() != QDBusMessage::ErrorMessage)
         _exit(0);
@@ -64,6 +84,9 @@ DeepLink::DeepLink(QObject *parent)
     : QObject(parent)
 {
     m_start = panelFromArguments(QCoreApplication::arguments());
+    const QString link = linkFromArguments(QCoreApplication::arguments());
+    if (isEsimLink(link))
+        m_activationCode = link;
     if (settingsapp::mockMode())
         return;
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -74,7 +97,7 @@ DeepLink::DeepLink(QObject *parent)
     } else if (!m_start.isEmpty()) {
         // Someone already runs Settings: hand the link over and let this process go.
         QDBusMessage m = QDBusMessage::createMethodCall(kService, QStringLiteral("/"), kService, QStringLiteral("Open"));
-        m << (kScheme + m_start);
+        m << (isEsimLink(link) ? link : kScheme + m_start);
         bus.call(m, QDBus::Block, 2000);
         QMetaObject::invokeMethod(QCoreApplication::instance(), &QCoreApplication::quit, Qt::QueuedConnection);
     }
@@ -88,6 +111,8 @@ void DeepLink::Open(const QString &url)
 void DeepLink::request(const QString &urlOrPanel)
 {
     const QString p = panelOf(urlOrPanel);
+    if (isEsimLink(urlOrPanel.trimmed()))
+        m_activationCode = urlOrPanel.trimmed();
     if (!p.isEmpty())
         Q_EMIT panelRequested(p);
 }

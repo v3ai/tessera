@@ -35,6 +35,7 @@ Item {
     readonly property real maxZoom: videoMode ? 1 : 4
     readonly property real digitalZoom: zoom
     readonly property bool recording: camera.recording
+    readonly property var videoSink: output.videoSink     // what CodeScanner reads
     readonly property bool streaming: camera.streaming
     readonly property string videoExtension: camera.videoExtension
     readonly property int photoRotation: source.startsWith("test") ? 0 : sources.rotationFor(front)

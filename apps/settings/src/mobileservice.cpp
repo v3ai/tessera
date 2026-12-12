@@ -40,6 +40,13 @@ public:
         m_info.number = QStringLiteral("+31 6 1234 5678");
         m_info.pinAttemptsLeft = 3;
         m_info.pukAttemptsLeft = 10;
+        m_info.simSlots = {{true, SimSlot::Physical, QStringLiteral("8931000000000000003")}, {true, SimSlot::Esim, QString()}};
+        m_info.primarySlot = 1;
+    }
+    void setPrimarySlot(int slot) override
+    {
+        m_info.primarySlot = slot;
+        Q_EMIT changed();
     }
     bool radioEnabled() const override { return m_radio; }
     void setRadioEnabled(bool on) override
@@ -175,6 +182,21 @@ public:
         simCall(QStringLiteral("change"), QStringLiteral("ChangePin"), {oldPin, newPin});
     }
     void unlock(const QString &pin) override { simCall(QStringLiteral("unlock"), QStringLiteral("SendPin"), {pin}); }
+    void setPrimarySlot(int slot) override
+    {
+        if (m_modemPath.isEmpty() || slot < 1)
+            return;
+        QDBusMessage m = QDBusMessage::createMethodCall(kMM, m_modemPath, kModemIf, QStringLiteral("SetPrimarySimSlot"));
+        m << uint(slot);
+        m.setInteractiveAuthorizationAllowed(true);
+        auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, slot] {
+            w->deleteLater();
+            if (w->isError())
+                qInfo("Settings: the modem did not switch to SIM slot %d: %s", slot, qPrintable(w->error().message()));
+            schedule();
+        });
+    }
 
 public Q_SLOTS:
     void schedule() { m_timer.start(); }
@@ -262,6 +284,17 @@ private:
                         q.endStructure();
                         info.signal = int(pct);
                     }
+                    const QList<QDBusObjectPath> slotPaths = qdbus_cast<QList<QDBusObjectPath>>(mp.value(QStringLiteral("SimSlots")));
+                    for (const QDBusObjectPath &sp : slotPaths) {
+                        const QVariantMap s = objs.value(sp).value(kSimIf);
+                        SimSlot slot;                     // "/" = empty slot
+                        slot.present = !s.isEmpty();
+                        const uint type = s.value(QStringLiteral("SimType")).toUInt();
+                        slot.type = type == 1 ? SimSlot::Physical : (type == 2 ? SimSlot::Esim : SimSlot::Unknown);
+                        slot.iccid = s.value(QStringLiteral("SimIdentifier")).toString();
+                        info.simSlots << slot;
+                    }
+                    info.primarySlot = int(mp.value(QStringLiteral("PrimarySimSlot")).toUInt());
                     const QStringList numbers = mp.value(QStringLiteral("OwnNumbers")).toStringList();
                     if (!numbers.isEmpty())
                         info.number = numbers.first();

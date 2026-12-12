@@ -37,6 +37,7 @@ Item {
     readonly property real maxZoom: videoMode ? hwMaxZoom : Math.max(hwMaxZoom, 4)
     readonly property real digitalZoom: zoom / Math.min(zoom, hwMaxZoom)
     readonly property bool recording: recorder.recorderState === MediaRecorder.RecordingState
+    readonly property var videoSink: output.videoSink     // what CodeScanner reads
     readonly property bool streaming: cam.active
     readonly property string videoExtension: "mp4"
     // Sensors mounted sideways (phone cameras) are turned upright for the preview and the photo.

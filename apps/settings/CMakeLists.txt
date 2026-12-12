@@ -28,7 +28,8 @@ if(KF6NetworkManagerQt_FOUND)
 endif()
 
 # tessera_add_app does not know about URL handlers: make the generated .desktop files claim the
-# tessera-settings:// scheme (the shell starts the handler with the URL in %u).
+# tessera-settings:// scheme and LPA: links (eSIM activation codes); the shell starts the handler with the
+# URL in %u.
 foreach(_desktop
         "${CMAKE_BINARY_DIR}/share/applications/org.tessera.Settings.desktop"
         "${CMAKE_CURRENT_BINARY_DIR}/org.tessera.Settings.desktop")
@@ -36,7 +37,7 @@ foreach(_desktop
         file(READ "${_desktop}" _content)
         if(NOT _content MATCHES "x-scheme-handler")
             string(REGEX REPLACE "Exec=([^\n]*)" "Exec=\\1 %u" _content "${_content}")
-            string(APPEND _content "MimeType=x-scheme-handler/tessera-settings;\n")
+            string(APPEND _content "MimeType=x-scheme-handler/tessera-settings;x-scheme-handler/lpa;\n")
             file(WRITE "${_desktop}" "${_content}")
         endif()
     endif()

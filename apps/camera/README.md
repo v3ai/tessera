@@ -59,6 +59,12 @@ of what was just captured. Original work; built on Tessera.Kit.
 * The chrome is black in light and dark alike (the viewfinder is the content); accents come from
   `KitTheme` (yellow = on, red = recording).
 
+* **eSIM codes**: in Photo mode the preview is searched for a carrier's QR code (`CodeScanner`, zxing-cpp, one frame every
+  350 ms on a worker thread). `LPA:1$...` shows an "Add eSIM" button at the top of the frame (`esimPill`) that opens
+  Settings > Add eSIM with the code (shell launcher `OpenUri`). Other QR codes are ignored; codes are not stored or logged.
+  Built without zxing-cpp (`libzxing-cpp-dev` / `zxing-cpp-dev`) it does nothing. On a fixed-focus camera hold the code about
+  an arm's length away, or type the details in Settings.
+
 ## Mock mode
 
 `TESSERA_MOCK=1` (and screenshot mode) shows an animated test pattern instead of a camera. Captures

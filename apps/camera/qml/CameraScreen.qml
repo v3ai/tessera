@@ -1117,6 +1117,53 @@ Item {
         Timer { id: toastHide; interval: KitMotion.slow * 7; onTriggered: toast.text = "" }
     }
 
+    // ---- eSIM codes ----
+    // A carrier's QR code in the picture: an offer at the top of the frame, which hands it to Settings.
+    CodeScanner {
+        id: codeScanner
+        objectName: "codeScanner"
+        active: root.running && root.cameraReady && root.mode === "photo" && !root.recording && root.countdown === 0 && !review.open
+        videoSink: root.vf && root.vf.videoSink ? root.vf.videoSink : null
+        onEsimCodeChanged: if (esimCode !== "") KitHaptics.notification(KitHaptics.Success)
+    }
+    Rectangle {
+        id: esimPill
+        objectName: "esimPill"
+        readonly property bool shown: codeScanner.esimCode !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.topBarHeight + 12
+        width: esimLabel.implicitWidth + 40
+        height: 44
+        radius: height / 2
+        color: KitTheme.yellow
+        opacity: shown ? 1 : 0
+        visible: opacity > 0.01
+        scale: esimTap.pressed ? 0.96 : 1
+        z: 4
+        Behavior on opacity { NumberAnimation { duration: KitMotion.fast } }
+        Accessible.role: Accessible.Button
+        Accessible.name: esimLabel.text
+        Text {
+            id: esimLabel
+            anchors.centerIn: parent
+            text: "Add eSIM"
+            font.family: KitTheme.fontFamily
+            font.pixelSize: KitTheme.headline.pixelSize
+            font.weight: Font.DemiBold
+            color: "black"
+        }
+        MouseArea {
+            id: esimTap
+            anchors.fill: parent
+            enabled: esimPill.shown
+            onClicked: {
+                KitHaptics.selection()
+                if (!codeScanner.openEsim())
+                    root.showMessage("Settings could not be opened")
+            }
+        }
+    }
+
     // ---- zoom pill ----
     // Presets 1 and 2 in a capsule. Tap a preset to spring there; long press (300 ms) or a sideways
     // drag that starts on the capsule opens the zoom dial and drives it.

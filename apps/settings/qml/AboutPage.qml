@@ -8,6 +8,8 @@ Page {
 
     readonly property real usedFraction: SystemInfo.storageTotal > 0 ? 1 - SystemInfo.storageFree / SystemInfo.storageTotal : 0
 
+    Component.onCompleted: if (MobileService.available && EsimService.status === "idle") EsimService.refresh()   // the EID
+
     InsetGroupedList {
         anchors.fill: parent
 
@@ -86,6 +88,7 @@ Page {
         ListSection {
             visible: MobileService.available
             ListRow { objectName: "imeiRow"; title: "IMEI"; value: MobileService.imei !== "" ? MobileService.imei : "Unavailable"; selectable: false }
+            ListRow { objectName: "eidRow"; title: "EID"; subtitle: EsimService.eid; visible: EsimService.eid !== ""; selectable: false }
             ListRow { title: "Phone Number"; value: MobileService.number; visible: MobileService.number !== ""; selectable: false }
         }
     }

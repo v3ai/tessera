@@ -896,4 +896,28 @@ TestCase {
         mouseClick(find(s, "flashButton"))
         compare(s.flash, "off")
     }
+
+    SignalSpy { id: openedSpy; signalName: "opened" }
+
+    // A carrier's QR code in the picture: the offer appears, a tap hands the code over, it goes with the code.
+    function test_esimCodeIsOffered() {
+        const s = make()
+        const scanner = find(s, "codeScanner")
+        const pill = find(s, "esimPill")
+        openedSpy.target = scanner
+        openedSpy.clear()
+        tryCompare(scanner, "active", true, 3000)
+        compare(pill.visible, false)
+        scanner.report("https://example.com")
+        compare(pill.shown, false)
+        scanner.report("LPA:1$smdp.example.com$ABC-123")
+        tryCompare(pill, "opacity", 1, 3000)
+        mouseClick(pill)
+        compare(openedSpy.count, 1)
+        compare(openedSpy.signalArguments[0][0], "LPA:1$smdp.example.com$ABC-123")
+        s.setMode("video")                  // only looked for while taking photos
+        tryCompare(scanner, "active", false, 3000)
+        compare(pill.shown, false)
+        openedSpy.target = null
+    }
 }

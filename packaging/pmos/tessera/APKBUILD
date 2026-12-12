@@ -79,7 +79,9 @@ makedepends="
 	samurai
 	wayland-dev
 	wayland-protocols
+	zxing-cpp-dev
 	"
+# zxing-cpp-dev: the camera reads eSIM QR codes (apps/camera); without it that is left out.
 # libcamera-dev/opencv-dev: tessera-faced (face unlock engine) is built only
 # when both are found; it goes to tessera-face.
 # wayland-dev: the tessera binary links wayland-server through pkg-config
@@ -357,7 +359,8 @@ _app() {
 	phone)
 		depends="$depends callaudiod modemmanager modemmanager-qt feedbackd" ;;
 	settings)
-		depends="$depends bluez networkmanager networkmanager-qt upower" ;;
+		# lpac: the eSIM chip (Mobile Data > eSIM); it needs no privileges on QRTR modems.
+		depends="$depends bluez lpac networkmanager networkmanager-qt upower" ;;
 	weather)
 		depends="$depends ca-certificates-bundle" ;;
 	clock|reminders)

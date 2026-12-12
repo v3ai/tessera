@@ -9,15 +9,19 @@ Wayland client `org.tessera.Settings`.
 ## Deep links
 
 `tessera-settings://<panel>` (also `tessera-settings:<panel>`). The `.desktop` file lists
-`MimeType=x-scheme-handler/tessera-settings;` and `Exec=... %u` (appended by `CMakeLists.txt`, because
+`MimeType=x-scheme-handler/tessera-settings;x-scheme-handler/lpa;` and `Exec=... %u` (appended by `CMakeLists.txt`, because
 `tessera_add_app` has no option for it). A second process forwards the URL to the running one over the
 session bus (`org.tessera.Settings`, method `Open`) and exits; that happens in a `Q_COREAPP_STARTUP_FUNCTION`
 before any QML is loaded, so the second instance never builds a window. `DeepLink` (C++) parses the URL;
 `RootPage.open()` pushes the page (pages below General open with General in the back stack).
 
-Panels: `wifi bluetooth mobile notifications sound focus general about update storage datetime keyboard language
+Panels: `wifi bluetooth mobile esim addesim notifications sound focus general about update storage datetime keyboard language
 reset display displaytext wallpaper home accessibility passcode battery airplane appimages vera voicereplies developer`; aliases `voice`, `assistant`, `privacy`, `faceunlock`, `face` (passcode),
 `sounds`, `dnd`, `cellular`, `brightness`, `appearance`. The shell's own list (`SettingsLinks.panels`) is covered.
+
+`LPA:1$<server>$<code>` links (eSIM activation codes, the text of a carrier's QR code) open Mobile Data > eSIM >
+Add eSIM with the fields filled in (`DeepLink.takeActivationCode()`, once). Nothing starts until the user taps Add and
+confirms the carrier's name, so a link from a web page cannot install anything.
 
 ## Where things are stored
 
@@ -65,6 +69,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 | `WifiService` | NetworkManager via NetworkManagerQt (compiled in when installed; otherwise "unavailable"); Network page values from the device's `Ip4Config`, Auto-Join is the profile's autoconnect, "Other..." adds a hidden profile. Joining stores the secret with the profile (no secret agent runs in the session); the outcome comes from the device state reason (wrong WPA key = `NoSecrets` / supplicant disconnect -> "Incorrect password", the page asks again) or the active connection, a failed new profile is deleted again; WPA2/WPA3 personal, open and enhanced-open (OWE) networks and WEP; enterprise (802.1X) networks are refused with a reason. A scan ends when NetworkManager bumps `LastScan` | 6 fixed networks, join/forget/scan, fixed addresses, hidden "Studio Hidden" / `hidden-pass` |
 | `BluetoothService` | BlueZ over system D-Bus (`GetManagedObjects`, `Adapter1`, `Device1`); discovery starts once the adapter is powered, paired devices are trusted, RSSI-only updates do not refresh the lists | paired and nearby devices |
 | `MobileService` | ModemManager over D-Bus (IMEI, operator, signal, SIM PIN lock/change with retries and PUK state). The data switch is the shell's cellular-data semantics: autoconnect of the Gsm connections plus deactivating the active one (NetworkManagerQt); the WWAN radio is never touched, it carries calls and SMS | one SIM, PIN 1234, 3 tries then PUK |
+| `EsimService` | `lpac`, see "eSIM" below; SIM slots through `MobileService` (ModemManager `SimSlots`, `PrimarySimSlot`, `SetPrimarySimSlot`) | one eSIM, off; codes `USED` (refused), `CONFIRM` (wants the confirmation code 1234), anything else adds "Harbor Mobile" |
 | `AudioService` | `wpctl` on `@DEFAULT_AUDIO_SINK@`, `pactl` as fallback; writes coalesced to 60 ms, polled every 2 s while the Sounds page is visible | 70 % |
 | `DisplayService` | sysfs `/sys/class/backlight` for reading, logind `Session.SetBrightness` for writing (sysfs write if logind answers with an error); polled every 3 s while the Display page is visible | 60 % |
 | `SystemInfo` | `/etc/os-release`, device tree / DMI model, `QStorageInfo`, `/sys/class/power_supply`; name from hostnamed `PrettyHostname`, rename via `SetPrettyHostname` + `SetStaticHostname`; Shut Down via logind `PowerOff` | fixed device, rename in memory, power-off only recorded |
@@ -77,10 +82,33 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 
 A missing service never breaks a page: Wi-Fi/Bluetooth/Mobile show their toggle disabled with an explanation.
 
+## eSIM
+
+Mobile Data > eSIM (`EsimPage`, `EsimProfilePage`, `AddEsimPage`) on `EsimService`, which runs
+[lpac](https://github.com/estkme-group/lpac) (Alpine package `lpac`, `$TESSERA_LPAC` overrides the path), one process per
+operation and one at a time, and reads its JSON lines.
+
+* **Finding the chip.** `lpac chip info` with the `qmi_qrtr` driver on the slot the modem calls an eSIM, then slots 1 and 2; the
+  first that answers with an EID is used. QRTR sockets need no privileges, so there is no helper and no polkit rule.
+  lpac's `qmi` and `mbim` drivers are not probed: they switch the modem to the slot they are asked about, which cuts off the
+  SIM in use, and their device nodes belong to root. `$LPAC_APDU` in the environment replaces the driver (card readers).
+  No chip, or no lpac: the page says so.
+* **Adding.** `profile download -p`: lpac stops after the carrier sent the name and plan, the page asks, and only "Add"
+  continues. Until the chip is written it can be cancelled (SIGINT: lpac closes the session). A missing confirmation code
+  is asked for and the download starts over with it. The IMEI is sent, as some carriers check it.
+* **Switching.** `profile enable <iccid> 1`: the flag makes the modem re-read the card (lpac's default is 0, whatever its
+  documentation says); a chip that rejects it is asked again with 0. Then the modem is moved to the eSIM's slot, and back to the
+  physical SIM when the eSIM is turned off or deleted. One SIM at a time.
+* **Telling the carrier.** Every install, switch and delete leaves a notification on the chip that has to reach the carrier (else a
+  deleted eSIM may not be handed out again): sent after each change, and on the next look when the phone was offline.
+* Test and provisioning profiles on the chip are not listed. Activation and confirmation codes are never logged
+  (category `tessera.esim`).
+* Not yet: two SIMs at once, importing a QR code from a picture, the carrier push (SM-DS discovery).
+
 ## Structure
 
 ```
-src/        prefsstore, passcodestore, authclient, wifiservice, appimageservice, bluetoothservice, mobileservice, displayservice, audioservice,
+src/        prefsstore, passcodestore, authclient, wifiservice, appimageservice, bluetoothservice, mobileservice, esimservice, displayservice, audioservice,
             systeminfo, appcatalog, deeplink, timeservice, storageservice, searchhistory (C++ QML singletons)
             + common.h (mock switch)
 qml/        Main, RootPage (search, deep links), one *Page per panel, PasscodeSheet (numeric keypad flows),
@@ -160,6 +188,9 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   Require Passcode stored, deep link.
 * Downloaded Apps (in `tst_settings.qml`): the root row's count, both mock apps listed, swiping one deletes it
   ("Deleting…" while it runs) and the count follows. Screens `appimages.png`, `appimages-dark.png`.
+* `tst_esim`: activation codes, error texts, slot choice, LPA: links, and the lpac backend against a fake `lpac` script with
+  lpac 2.3.0's output: probing, download with question / decline / confirmation code / refusal, slot switching, delete, the
+  refresh flag fallback, late notifications. `tst_esim.qml`: the pages on the mock chip.
 * `tst_auth`: weak-code list and format rules, mock lockout table and enrolment script, the legacy fallback, and the
   Auth1 client against a fake Auth1 on a private bus (state, verify, change, token errors, unicast enrolment signals
   with another session's ignored, engine errors, cancel, the service leaving).

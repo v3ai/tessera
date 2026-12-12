@@ -2,7 +2,7 @@
 
 Open items with their current status, so work can pick up where it stopped. Move an item to
 **Done** with the commit or release that finished it; drop it from Done after the next release.
-Last updated 2026-12-09.
+Last updated 2026-12-12.
 
 ## Waiting on information from the phone
 
@@ -72,6 +72,11 @@ Last updated 2026-12-09.
   - Follow-ups: v3ai/music has no LICENSE file (the package says `license="custom"`); bump
     `pkgver` + sha512 in `packaging/pmos/tessera-app-music/APKBUILD` for each music release
     (could be automated); songs in `~/Music` have no player any more.
+
+- [ ] **eSIM on a real phone** (Settings > Mobile Data > eSIM, built and tested against a fake `lpac` only):
+  does the chip answer (`LPAC_APDU=qmi_qrtr LPAC_APDU_QMI_UIM_SLOT=2 lpac chip info`), does a carrier's code install, does the
+  network come up after "Use This eSIM" without a restart (ModemManager must notice the card change), and does the
+  modem go back to the physical SIM. Can the fixed-focus camera read a QR code from a screen?
 
 ## Open questions
 
@@ -161,6 +166,9 @@ Last updated 2026-12-09.
 - [ ] **Home pager on the phone**: check the catch / no-jump paging on the FP4 and read the
   `pagingspeed release hand-off` log line; the first-tick spring stall (left out of 0.7.4) only
   if it shows.
+
+- [ ] **eSIM, next**: two SIMs at once, adding from a picture of a QR code, carrier push (SM-DS discovery), an
+  eSIM step in the setup assistant.
 
 ## Housekeeping
 

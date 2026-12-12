@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -8,6 +9,14 @@
 #include <memory>
 
 namespace settingsapp {
+
+// One of the modem's SIM slots (ModemManager SimSlots).
+struct SimSlot {
+    enum Type { Unknown, Physical, Esim };   // MMSimType
+    bool present = false;                    // a card answers
+    Type type = Unknown;
+    QString iccid;
+};
 
 struct ModemInfo {
     bool present = false;
@@ -21,6 +30,8 @@ struct ModemInfo {
     int pinAttemptsLeft = -1;      // SIM PIN retries left; -1 when the modem does not say
     bool simBlocked = false;       // SIM PUK required: the SIM needs the carrier's PUK code
     int pukAttemptsLeft = -1;
+    QList<SimSlot> simSlots;       // empty when the modem has one fixed slot
+    int primarySlot = 0;           // the slot in use, 1-based; 0 = not known
 };
 
 // User-facing text for a ModemManager error name (the D-Bus error name of a failed Sim call):
@@ -45,6 +56,8 @@ public:
     virtual void setPinLock(const QString &pin, bool enabled) = 0;
     virtual void changePin(const QString &oldPin, const QString &newPin) = 0;
     virtual void unlock(const QString &pin) = 0;
+    // Run the SIM in this slot (1-based). The modem restarts with it; the other slot goes off.
+    virtual void setPrimarySlot(int) {}
 Q_SIGNALS:
     void changed();
     // op: "lock", "change", "unlock"
@@ -88,6 +101,8 @@ public:
     int signal() const { return m_b->info().signal; }
     QString operatorName() const { return m_b->info().operatorName; }
     QString imei() const { return m_b->info().imei; }
+    settingsapp::ModemInfo modemInfo() const { return m_b->info(); }
+    void useSlot(int slot) { m_b->setPrimarySlot(slot); }
     QString number() const { return m_b->info().number; }
     int pinAttemptsLeft() const { return m_b->info().pinAttemptsLeft; }
 

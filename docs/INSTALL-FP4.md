@@ -251,6 +251,11 @@ physical VT; see `docs/DEVICE.md` for the bring-up checklist.
   soft. The Camera app (`tessera-app-camera`) uses libcamera through GStreamer/PipeWire and
   shows "No camera available" when the pipeline cannot start.
 - Cellular data and SMS work via ModemManager; the SIM may need an APN set once.
+- **eSIM**: Settings > Mobile Data > eSIM adds and switches eSIMs (`lpac`). Not tried on a phone yet. To move a
+  number from another phone, ask the carrier for a new eSIM code for this one (they may want the EID, shown there, and the
+  IMEI, in About): the eSIM in the old phone cannot be copied. The camera has no autofocus, so typing the
+  details can be quicker than scanning. Check from a terminal with
+  `LPAC_APDU=qmi_qrtr LPAC_APDU_QMI_UIM_SLOT=2 lpac chip info`, log: `journalctl --user | grep tessera.esim`.
 - Suspend and wake-on-call/alarm are supported by the kernel but occasionally
   fail to wake the display; the shell has no suspend logic of its own yet.
 - Fingerprint (side button), NFC and the FM radio are unsupported.
