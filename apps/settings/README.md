@@ -188,7 +188,7 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
   Require Passcode stored, deep link.
 * Downloaded Apps (in `tst_settings.qml`): the root row's count, both mock apps listed, swiping one deletes it
   ("Deleting…" while it runs) and the count follows. Screens `appimages.png`, `appimages-dark.png`.
-* `tst_esim`: activation codes, error texts, slot choice, LPA: links, and the lpac backend against a fake `lpac` script with
+* `tst_esimservice`: activation codes, error texts, slot choice, LPA: links, and the lpac backend against a fake `lpac` script with
   lpac 2.3.0's output: probing, download with question / decline / confirmation code / refusal, slot switching, delete, the
   refresh flag fallback, late notifications. `tst_esim.qml`: the pages on the mock chip.
 * `tst_auth`: weak-code list and format rules, mock lockout table and enrolment script, the legacy fallback, and the

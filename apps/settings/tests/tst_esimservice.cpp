@@ -440,4 +440,4 @@ private Q_SLOTS:
 };
 
 QTEST_GUILESS_MAIN(TstEsim)
-#include "tst_esim.moc"
+#include "tst_esimservice.moc"
