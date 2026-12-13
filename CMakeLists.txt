@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(tessera VERSION 0.7.5 LANGUAGES CXX
-        DESCRIPTION "Touch-first mobile shell and Wayland compositor for postmarketOS")
+        DESCRIPTION "Touch-first mobile shell and Wayland compositor for phones")
 
 # ---------------------------------------------------------------------------
 # Tessera root build file. OWNED BY CORE. Swarm agents never edit this file:
@@ -49,24 +49,24 @@ if(TESSERA_BUILD_TESTS)
     set_tests_properties(legal.names legal.shellstate_writes legal.js_ratchet legal.device_literals
                          PROPERTIES LABELS "legal")
     add_test(NAME packaging.session_boost
-             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/session_boost_test.sh"
-                     "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-session-boost")
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/tests/session_boost_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/deb/tessera-phone/files/tessera-session-boost")
     set_tests_properties(packaging.session_boost PROPERTIES LABELS "packaging" TIMEOUT 60)
     # tessera-boostd (interaction and launch boost helper) against a fake cgroup/devfreq tree.
     add_test(NAME packaging.boostd
-             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/boostd_test.sh"
-                     "${CMAKE_SOURCE_DIR}/packaging/pmos/tessera-boostd/tessera-boostd.c")
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/tests/boostd_test.sh"
+                     "${CMAKE_SOURCE_DIR}/shell/boostd/tessera-boostd.c")
     # "timing": wall-clock windows of 100-300 ms; not run under QEMU (it passed there once, see the commit message).
     set_tests_properties(packaging.boostd PROPERTIES LABELS "packaging;timing" TIMEOUT 120 SKIP_RETURN_CODE 77)
     add_test(NAME packaging.time_sync
-             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/time_sync_test.sh"
-                     "${CMAKE_SOURCE_DIR}/packaging/pmos/postmarketos-ui-tessera/tessera-time-sync")
+             COMMAND sh "${CMAKE_SOURCE_DIR}/packaging/tests/time_sync_test.sh"
+                     "${CMAKE_SOURCE_DIR}/packaging/deb/tessera-phone/files/tessera-time-sync")
     set_tests_properties(packaging.time_sync PROPERTIES LABELS "packaging" TIMEOUT 60)
-    # libcamera software ISP tuning files, sensor helper patches and APKBUILD (phone camera sensors).
+    # libcamera software ISP tuning files, sensor helper patches and packaging (phone camera sensors).
     add_test(NAME packaging.libcamera_tuning
              COMMAND sh -c "command -v python3 >/dev/null || exit 77; exec python3 -I \"$0\" \"$1\""
-                     "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/libcamera_tuning_test.py"
-                     "${CMAKE_SOURCE_DIR}/packaging/pmos/libcamera")
+                     "${CMAKE_SOURCE_DIR}/packaging/tests/libcamera_tuning_test.py"
+                     "${CMAKE_SOURCE_DIR}/packaging/deb/libcamera")
     set_tests_properties(packaging.libcamera_tuning PROPERTIES LABELS "packaging;app.camera" TIMEOUT 60
                          SKIP_RETURN_CODE 77)
     # Device census and profiles: schema, invariants, generated profiles in sync with devices.yaml.
@@ -78,9 +78,6 @@ if(TESSERA_BUILD_TESTS)
         # The tester issue form's device dropdown is generated from devices.yaml.
         add_test(NAME devices.issue_template_in_sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/devices-issue-template.py" --check)
         set_tests_properties(devices.census devices.profiles devices.profiles_in_sync devices.issue_template_in_sync PROPERTIES LABELS "devices" TIMEOUT 60)
-        # publish-repo.sh refuses packages not signed by the Vera key: the checker itself.
-        add_test(NAME packaging.apk_verify_sig COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/packaging/pmos/tests/apk_verify_sig_test.py")
-        set_tests_properties(packaging.apk_verify_sig PROPERTIES LABELS "packaging" TIMEOUT 60)
         # The website (site/, GitHub Pages): data, web installer plans, the files it copies.
         add_test(NAME site.build COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/site-build.py" --check)
         set_tests_properties(site.build PROPERTIES LABELS "site" TIMEOUT 60)

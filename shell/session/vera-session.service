@@ -1,0 +1,67 @@
+# The phone's graphical session: /usr/bin/tessera-session as the default user on tty7, started at
+# boot without a login screen (the shell has its own lock screen). Modelled on Debian's
+# phosh.service; there is no separate display manager.
+#
+# Where the processes end up: User= and PAMName=login run the account and session parts of
+# /etc/pam.d/login, nothing asks for a password. pam_systemd registers a logind session on seat0
+# (from TTYPath and XDG_SESSION_TYPE), which sets XDG_RUNTIME_DIR and the user bus address,
+# starts the user's systemd --user, and moves this unit's main process to
+#     /user.slice/user-1000.slice/session-<N>.scope
+# The compositor and all the apps it starts stay in that scope, and the cgroup
+# /system.slice/vera-session.service is empty. So cgroup settings in this file
+# (CPUWeight=, ManagedOOMPreference=, ...) would do nothing; tessera-phone sets them on the scope
+# after the start (vera-session.service.d/50-tessera.conf, tessera-session-boost). The main
+# process is still our child, so start, stop and Restart= work as usual.
+[Unit]
+Description=Vera phone session
+Documentation=file:/usr/share/doc/tessera
+# replaces the login prompt on tty1, which would show between the boot splash and the first frame
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+# the boot splash has let go of the display, and users may log in
+After=plymouth-quit-wait.service systemd-user-sessions.service
+Wants=dbus.socket systemd-logind.service
+After=dbus.socket systemd-logind.service
+# The scope of the first session of this boot. Being ordered after it means being stopped before
+# it: the shell can end its session in order when the phone shuts down.
+After=session-c1.scope
+Before=graphical.target
+# no virtual terminals (a container, a kernel without them): nothing to run on
+ConditionPathExists=/dev/tty0
+
+[Service]
+# exec: "started" means tessera-session is running, so the PAM session is complete and
+# ExecStartPost= commands (here and in drop-ins) find the main process in its final cgroup.
+Type=exec
+User=user
+PAMName=login
+WorkingDirectory=~
+Environment=LANG=C.UTF-8
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_SESSION_DESKTOP=tessera
+Environment=XDG_CURRENT_DESKTOP=Tessera
+# pam_systemd gives a local session the CAP_WAKE_ALARM capability, and everything the shell starts
+# would inherit it. bubblewrap (sandboxed apps) refuses to run with a capability it did not expect.
+ExecStart=/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all /usr/bin/tessera-session
+# logind calls a session active (display, input, polkit "allow_active") while its terminal is in front
+ExecStartPost=-+/usr/bin/chvt 7
+# Stopping kills the main process only: the others are not in this unit's cgroup. A compositor left
+# behind (the script was killed, or the shell hung) would keep the display from the next one.
+ExecStopPost=-+/usr/bin/pkill -KILL -x tessera
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=2
+
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+# tessera-session also writes the log to ~/.local/state/tessera/session.log
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tessera-session
+
+[Install]
+WantedBy=graphical.target
+Alias=display-manager.service

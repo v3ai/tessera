@@ -11,8 +11,8 @@ class AppModel;
 class QWindow;
 class ShellState;
 
-// Tells the privileged boost helper (packaging/pmos/tessera-boostd/tessera-boostd.c,
-// docs/PERF-ROADMAP.md P1) when the user is interacting, so it can raise the CPU and GPU clock
+// Tells the privileged boost helper (shell/boostd/tessera-boostd.c,
+// docs/DEVICE-TUNING.md) when the user is interacting, so it can raise the CPU and GPU clock
 // floors for the first frames of a gesture or an app launch:
 //
 //   touch          a finger went down (resent every `renewMs` while the finger is moving, so the
@@ -25,7 +25,7 @@ class ShellState;
 //   animating <ms> something settles for <ms> (no global signal for it yet: callable, unwired)
 //
 // Never blocks and never fails loudly: a non-blocking AF_UNIX stream socket; no helper (host,
-// tests, mock, OpenRC images) means connect() fails at once and every call is a cheap no-op,
+// tests, mock) means connect() fails at once and every call is a cheap no-op,
 // retried at most every `retryMs`. A message that cannot be written at once is dropped (it is
 // only a hint). One line per event, no message per touch move.
 class InteractionBoost : public QObject

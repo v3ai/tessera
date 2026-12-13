@@ -19,7 +19,7 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "${XDG_RUNTIME_DIR:-/nonexistent}" ];
     mkdir -p -m 700 "$XDG_RUNTIME_DIR"
     export XDG_RUNTIME_DIR
 fi
-# Plain mktemp only: BusyBox (the pmOS package build's check()) has no --suffix.
+# Plain mktemp only: BusyBox's mktemp has no --suffix.
 TMPD="$(mktemp -d)"
 LOG="$TMPD/startup.log"
 SHOT="$TMPD/startup.png"

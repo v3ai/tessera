@@ -1,6 +1,7 @@
 #!/bin/sh
 # Start Tessera as the graphical session on a phone (DRM/KMS, libinput).
-# Installed to /usr/bin; referenced by /usr/share/wayland-sessions/tessera.desktop.
+# Installed to /usr/bin; run by vera-session.service, and referenced by
+# /usr/share/wayland-sessions/tessera.desktop for systems with a display manager.
 # Override anything by exporting it before, or in /etc/tessera/session.conf (sourced).
 #
 # Environment rules:
@@ -20,16 +21,16 @@
 #   runs xwayland-satellite and publishes DISPLAY (systemd --user environment,
 #   D-Bus activation environment and $XDG_RUNTIME_DIR/tessera-xwayland-display).
 
-# Without a session bus (OpenRC without a user bus), make one and run this
+# Without a session bus (a system without a user bus), make one and run this
 # script inside it. Done first, so the overrides below are read only once.
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
     exec dbus-run-session -- "$0" "$@"
 fi
 
-# The shell's log and every app's stderr go to the systemd journal (timestamped, rotated,
-# journalctl --user -t tessera-session) instead of tinydm's ~/.local/state/tinydm.log:
-# run this script again with stdout and stderr connected to the journal. Skipped when they
-# already are (JOURNAL_STREAM is set), without systemd-cat or a reachable journal (probed with
+# The shell's log goes to the systemd journal (journalctl -t tessera-session). vera-session.service
+# connects us to it. Started another way (a display manager that writes a file, by hand): run this
+# script again with stdout and stderr connected to the journal. Skipped when they already are
+# (JOURNAL_STREAM is set), without systemd-cat or a reachable journal (probed with
 # `systemd-cat true`: a socket that exists but refuses us would kill the session), or with
 # TESSERA_SESSION_JOURNAL=0 (TESSERA_JOURNAL_STDOUT: another journal socket, tests).
 if [ "${TESSERA_SESSION_JOURNAL:-1}" != 0 ] && [ -z "${JOURNAL_STREAM:-}" ] &&
@@ -55,6 +56,20 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
     fi
     export XDG_RUNTIME_DIR
 fi
+# The log also goes to a file the user can read and send without asking the journal:
+# ~/.local/state/tessera/session.log, the session before it in session.log.old.
+# TESSERA_SESSION_LOG=0 turns the file off.
+logdir="${XDG_STATE_HOME:-$HOME/.local/state}/tessera"
+logpipe="$XDG_RUNTIME_DIR/tessera-session-log.$$"
+if [ "${TESSERA_SESSION_LOG:-1}" != 0 ] && command -v tee >/dev/null 2>&1 &&
+    mkdir -p "$logdir" 2>/dev/null && mkfifo -m 600 "$logpipe" 2>/dev/null; then
+    [ -e "$logdir/session.log" ] && mv -f "$logdir/session.log" "$logdir/session.log.old"
+    # tee ends by itself when the last process that writes to the pipe is gone
+    tee "$logdir/session.log" < "$logpipe" &
+    exec > "$logpipe" 2>&1
+    rm -f "$logpipe"
+fi
+unset logdir logpipe
 # We are the compositor: never connect to (or name our socket after) another one.
 unset WAYLAND_DISPLAY DISPLAY
 
@@ -76,12 +91,11 @@ if [ -d "$xdg_override/applications" ]; then
 fi
 
 # Device profile: TESSERA_DEVICE when set (session.conf), else tessera picks it itself:
-# /etc/tessera/device, the pmOS deviceinfo codename, the device-tree compatible
-# strings, else "auto" from the panel (docs/DEVICE.md "Profile selection").
+# /etc/tessera/device, the device-tree compatible strings, else "auto" from the panel (docs/DEVICE.md "Profile selection").
 
 # Platform settings for tessera itself (passed through env(1) below).
-# QT_QPA_PLATFORM=wayland* is the client-side value the postmarketOS profile
-# (/etc/profile.d/qt-wayland.sh) exports; the compositor must never use it.
+# QT_QPA_PLATFORM=wayland* is the client-side value a login profile may export; the
+# compositor must never use it.
 # TESSERA_QPA overrides explicitly.
 case "${QT_QPA_PLATFORM:-}" in wayland*) QT_QPA_PLATFORM= ;; esac
 QPA="${TESSERA_QPA:-${QT_QPA_PLATFORM:-eglfs}}"
@@ -199,9 +213,11 @@ if have_user_systemd; then
     systemctl --user stop tessera-session.target >/dev/null 2>&1
 fi
 
+# QT_FORCE_STDERR_LOGGING: a Qt built with journald support logs past stderr, and so past
+# session.log, when stderr is not a terminal.
 set -- env QT_QPA_PLATFORM="$QPA" QT_QPA_EGLFS_INTEGRATION="$EGLFS_INTEGRATION" \
     QT_QPA_EGLFS_KMS_ATOMIC="$EGLFS_ATOMIC" ${EGLFS_CONFIG:+QT_QPA_EGLFS_KMS_CONFIG="$EGLFS_CONFIG"} \
-    TESSERA_SESSION=1 tessera ${socket_arg:+--socket "$SOCKET"} "$@"
+    QT_FORCE_STDERR_LOGGING=1 TESSERA_SESSION=1 tessera ${socket_arg:+--socket "$SOCKET"} "$@"
 
 "$@" &
 tessera_pid=$!

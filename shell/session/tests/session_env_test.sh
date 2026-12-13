@@ -89,7 +89,7 @@ reset() {
 }
 session() { # extra env assignments...
     exec env -i PATH="$bin:/usr/bin:/bin" HOME="$tmp" XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS=x \
-        FAKE_LOG="$log" QT_QPA_PLATFORM=wayland TESSERA_SESSION_JOURNAL=0 "$@" $SH "$dir/tessera-session"
+        FAKE_LOG="$log" QT_QPA_PLATFORM=wayland TESSERA_SESSION_JOURNAL=0 TESSERA_SESSION_LOG="${LOGFILE:-0}" "$@" $SH "$dir/tessera-session"
 }
 wait_for() { # file pattern: up to 10 s
     i=0
@@ -126,11 +126,35 @@ check "target stopped at exit" sh -c "tail -n 2 '$log/systemctl' | grep -qx -- '
 check "environment unset at exit" sh -c "tail -n 1 '$log/systemctl' | grep -q '^--user unset-environment WAYLAND_DISPLAY .*DISPLAY'"
 check "session quiet" [ ! -s "$log/out" ]
 
-# 2. SIGTERM to the session (tinydm stop) ends tessera and cleans up.
+# 1b. The log also goes to session.log; the one before is kept as session.log.old.
+reset
+state="$tmp/.local/state/tessera"
+LOGFILE=1 session LIBGL_ALWAYS_SOFTWARE=1 > "$log/out" 2>&1 &
+spid=$!
+check "log file: session up" wait_for "$log/tessera.args" "wayland-0"
+check "log file written" wait_for "$state/session.log" "LIBGL_ALWAYS_SOFTWARE=1 is set"
+check "log also on stdout (the journal)" wait_for "$log/out" "LIBGL_ALWAYS_SOFTWARE=1 is set"
+check "log pipe removed" sh -c "! ls '$run' | grep -q tessera-session-log"
+touch "$run/quit"
+wait "$spid"
+check "log file: exit status kept" [ $? -eq 3 ]
+reset
+LOGFILE=1 session > "$log/out" 2>&1 &
+spid=$!
+wait_for "$log/systemctl" "start tessera-session.target" || no "log file: second session up"
+sleep 0.3
+check "log of the session before kept" hasre "$state/session.log.old" "LIBGL_ALWAYS_SOFTWARE=1 is set"
+check "log file starts empty" [ ! -s "$state/session.log" ]
+kill -TERM "$spid"
+wait "$spid"
+check "log file: SIGTERM ends tessera" has "$log/tessera.events" "terminated"
+
+# 2. SIGTERM to the session (systemctl stop vera-session) ends tessera and cleans up.
 reset
 session > "$log/out" 2>&1 &
 spid=$!
 wait_for "$log/systemctl" "start tessera-session.target" || no "target started (term)"
+sleep 0.3 # the fake sets its TERM trap just after it serves the socket
 kill -TERM "$spid"
 wait "$spid"
 check "tessera terminated" has "$log/tessera.events" "terminated"

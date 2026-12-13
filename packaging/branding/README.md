@@ -44,12 +44,11 @@ packaging/branding/render.sh ~/previews   # or elsewhere
 ```
 
 This rewrites the Plymouth image
-`packaging/pmos/postmarketos-ui-tessera/splash-wordmark.png` (the wordmark alone, 112 px high).
-Commit it: the pmOS package build does not run Inkscape. The element id `wordmark` in
+`packaging/deb/tessera-phone/files/splash-wordmark.png` (the wordmark alone, 112 px high).
+Commit it: the package build does not run Inkscape. The element id `wordmark` in
 `vera-logo-text.svg` is what `render.sh` cuts out; keep it when editing.
 
 Where the logo is used:
 
-- Boot and shutdown splash on postmarketOS: the wordmark alone, centred on black, fading in once
-  (Plymouth theme `tessera`, `packaging/pmos/postmarketos-ui-tessera/tessera.script`); see
-  `packaging/pmos/README.md`, "Boot splash".
+- Boot and shutdown splash: the wordmark alone, centred on black, fading in once
+  (Plymouth theme `tessera`, `packaging/deb/tessera-phone/files/tessera.script`).

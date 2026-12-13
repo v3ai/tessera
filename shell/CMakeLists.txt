@@ -25,23 +25,24 @@ add_dependencies(tessera tessera_shell)
 install(TARGETS tessera RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Interaction and launch boost helper (root, socket-activated by tessera-boost.socket from the
-# -systemd subpackage; docs: packaging/pmos/README.md). A C file in this arch-specific package
-# (a noarch subpackage may not carry an ELF); abuild's CFLAGS/LDFLAGS apply, plus PIE, stack
-# protector, fortify and full relro like tessera-chauthtok.
+# tessera-phone package; docs/DEVICE-TUNING.md). The distribution's compiler flags apply, plus PIE,
+# stack protector, fortify and full relro like tessera-chauthtok.
 enable_language(C)
-add_executable(tessera-boostd ${CMAKE_SOURCE_DIR}/packaging/pmos/tessera-boostd/tessera-boostd.c)
+add_executable(tessera-boostd boostd/tessera-boostd.c)
 set_target_properties(tessera-boostd PROPERTIES
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF
     POSITION_INDEPENDENT_CODE ON
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_compile_options(tessera-boostd PRIVATE -fstack-protector-strong
-    $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>)
+    "$<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>")
 target_link_options(tessera-boostd PRIVATE LINKER:-z,relro LINKER:-z,now)
 install(TARGETS tessera-boostd RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/tessera")
 install(PROGRAMS session/tessera-session DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES session/tessera.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
-# Session integration (packaging request): systemd --user target, X11 support, portals.
+# The session at boot: a system unit, enabled by the tessera-phone package.
+install(FILES session/vera-session.service DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system)
+# Session integration: systemd --user target, X11 support, portals.
 install(FILES session/tessera-session.target session/tessera-xwayland.service
         DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/user)
 install(PROGRAMS session/tessera-xwayland DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/tessera)
@@ -49,8 +50,8 @@ install(FILES session/tessera-portals.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/
 install(FILES session/tessera-x11.conf DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/tmpfiles.d)
 
 if(TESSERA_BUILD_TESTS)
-    # tessera-session must pick eglfs even if the login profile exports
-    # QT_QPA_PLATFORM=wayland (postmarketos-base-ui-qt-wayland).
+    # tessera-session must pick eglfs even if a login profile exports
+    # QT_QPA_PLATFORM=wayland.
     add_test(NAME shell.session_qpa
              COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/session_qpa_test.sh"
                      "${CMAKE_CURRENT_SOURCE_DIR}/session/tessera-session")

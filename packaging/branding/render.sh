@@ -4,18 +4,17 @@
 #   packaging/branding/render.sh [PREVIEW_DIR]
 #
 # - The boot splash wordmark for the Plymouth theme ->
-#   packaging/pmos/postmarketos-ui-tessera/splash-wordmark.png (committed: the pmOS
+#   packaging/deb/tessera-phone/files/splash-wordmark.png (committed: the package
 #   build does not need Inkscape).
 # - Previews on black -> PREVIEW_DIR (default /tmp/logo-preview), not committed.
 #
 # Needs Inkscape 1.x (layers are cut out by object id on the full page area,
 # which rsvg-convert cannot do). Run it again after editing the SVGs, then
-# commit the regenerated splash-wordmark.png and refresh the checksums
-# (packaging/pmos/build-local.sh does that).
+# commit the regenerated splash-wordmark.png.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
-pkg="$here/../pmos/postmarketos-ui-tessera"
+pkg="$here/../deb/tessera-phone/files"
 preview="${1:-/tmp/logo-preview}"
 logo="$here/vera-logo.svg"
 lockup="$here/vera-logo-text.svg"
