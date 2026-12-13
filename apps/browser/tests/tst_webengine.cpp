@@ -25,7 +25,8 @@ QStringList g_qmlProblems;
 {
     static const QRegularExpression benign(QStringLiteral(
         "createPlatformOpenGLContext|QRhiGles2|Failed to create RHI|Sandboxing disabled|GPUInfo|"
-        "EGL|GL context|/dev/dri|DRM render node|vaapi"),
+        "EGL|GL context|/dev/dri|DRM render node|vaapi|"
+        "createPlatformVulkanInstance|QVulkanInstance: Failed to initialize|Unable to detect GPU vendor"),
         QRegularExpression::CaseInsensitiveOption);
     if (type != QtFatalMsg && benign.match(msg).hasMatch())
         return;

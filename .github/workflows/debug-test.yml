@@ -51,22 +51,27 @@ jobs:
           cat > /tmp/run.sh <<'EOF'
           export XDG_RUNTIME_DIR=$(mktemp -d) LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 QT_QPA_PLATFORM=offscreen
           ctest --test-dir build --output-on-failure --timeout 300 -R "$TEST" && exit 0
-          ctest --test-dir build -N -V -R "$TEST" | grep -oE 'Test command: .*' | sed 's/Test command: //' > /tmp/cmd
           ctest --test-dir build --show-only=json-v1 -R "$TEST" > /tmp/test.json
-          python3 - > /tmp/env.sh <<'PY'
+          export DEBUGINFOD_URLS=https://debuginfod.ubuntu.com
+          # each test in a shell of its own, with its own environment
+          python3 - > /tmp/each.sh <<'PY'
           import json, shlex
           for t in json.load(open("/tmp/test.json"))["tests"]:
+              if not t.get("command"):
+                  continue
+              print("(\necho", shlex.quote("=== " + t["name"]))
               for p in t["properties"]:
                   if p["name"] == "ENVIRONMENT":
                       for v in p["value"]:
                           print("export", shlex.quote(v))
                   if p["name"] == "WORKING_DIRECTORY":
                       print("cd", shlex.quote(p["value"]))
+              print("timeout 1200 gdb -q -batch -ex 'set pagination off' -ex 'set debuginfod enabled on'",
+                    "-ex run -ex bt -ex 'info registers' -ex 'x/6i $pc-12' -ex 'thread apply all bt 25' --args",
+                    shlex.join(t["command"]))
+              print(")")
           PY
-          . /tmp/env.sh
-          export DEBUGINFOD_URLS=https://debuginfod.ubuntu.com
-          eval "timeout 1200 gdb -q -batch -ex 'set pagination off' -ex 'set debuginfod enabled on' \
-            -ex run -ex bt -ex 'info registers' -ex 'x/6i \$pc-12' -ex 'thread apply all bt 25' --args $(cat /tmp/cmd)"
+          bash /tmp/each.sh
           exit 1
           EOF
           runuser -u tester --preserve-environment -- env HOME=/home/tester bash /tmp/run.sh
