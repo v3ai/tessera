@@ -1,12 +1,16 @@
-# Vera images for every supported device, plus the signed apk repository for updates.
+# Vera's images, and the signed apt repository for updates.
 #
-#   tag v*            build packages, one image per device, attach them to the release,
-#                     publish the apk repository (GitHub Pages, with the website: pages.yml)
-#   workflow_dispatch build packages and images (input: device list); optionally publish
+#   tag v*             build all packages and one image per phone, attach the images to the
+#                      release, publish the apt repository (GitHub Pages, with the website:
+#                      pages.yml)
+#   workflow_dispatch  build packages and images; inputs: which phones, only one stage (to try
+#                      things out cheaply), and whether to publish the repository
 #
-# Runs on GitHub's free native arm64 runner: the aarch64 apks and their ctest run natively
-# (no QEMU). Not on every push: a run is about an hour of build plus the images.
-# One-time setup: docs/RELEASING.md (secret VERA_APK_KEY, Pages source = GitHub Actions).
+# Everything is built in an ubuntu:26.04 container on GitHub's native arm64 runner, with
+# packaging/deb/build.sh and packaging/image/build-image.sh. Not on every push: without its
+# caches a run takes hours. The kernel and the third-party packages are kept in the cache until
+# their directory or build.sh changes.
+# One-time setup: docs/RELEASING.md (secret VERA_APT_KEY, Pages source = GitHub Actions).
 name: images
 
 on:
@@ -14,14 +18,19 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      only:
+        description: Stop after this stage (nothing is published unless it is "all")
+        default: all
+        type: choice
+        options: [all, kernel, parts, tessera]
       devices:
         description: >-
-          Space separated pmbootstrap devices (fairphone-fp4 qcom-msm8916 ...).
-          Empty: every family A+B device of packaging/devices/devices.yaml.
+          Phones to build images for, separated by spaces (fairphone-fp4 ...).
+          Empty: every phone with an "image" in packaging/devices/devices.yaml.
         default: ""
         type: string
       publish_repo:
-        description: Also publish the apk repository to GitHub Pages
+        description: Also publish the apt repository to GitHub Pages
         default: false
         type: boolean
 
@@ -32,200 +41,363 @@ concurrency:
   group: images-${{ github.ref }}
   cancel-in-progress: false
 
+# In a container the default shell is sh without pipefail.
+defaults:
+  run:
+    shell: bash
+
 env:
-  PMBOOTSTRAP_VERSION: "3.11.0"
+  DEBIAN_FRONTEND: noninteractive
 
 jobs:
-  matrix:
-    runs-on: ubuntu-24.04-arm
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
+      images: ${{ steps.plan.outputs.images }}
+      kernels: ${{ steps.plan.outputs.kernels }}
+      version: ${{ steps.plan.outputs.version }}
+      suffix: ${{ steps.plan.outputs.suffix }}
     steps:
       - uses: actions/checkout@v4
-      - id: m
+      - id: plan
         env:
           DEVICES: ${{ inputs.devices }}
+          PUBLISH: ${{ inputs.publish_repo }}
+          ONLY: ${{ inputs.only || 'all' }}
         run: |
-          set -eu
-          sudo apt-get install -y --no-install-recommends python3-yaml >/dev/null
-          if [ -n "$DEVICES" ]; then
-            m="$(python3 -c 'import json,sys; print(json.dumps({"include":[{"device":d,"tier":""} for d in sys.argv[1:]]}))' $DEVICES)"
-          else
-            # The packages job builds aarch64 only: armv7 phones (fairphone-fp2, lg-hammerhead)
-            # wait until it builds armv7 too.
-            m="$(scripts/devices-matrix.py --matrix --arch aarch64)"
+          # tessera-phone needs it, after hours of building
+          case "$ONLY" in all|tessera)
+            [ -s packaging/apt/vera-archive-keyring.asc ] || {
+              echo "::error::no packaging/apt/vera-archive-keyring.asc (docs/RELEASING.md, One-time setup)"; exit 1; } ;;
+          esac
+          project=$(sed -n 's/^project([A-Za-z0-9_]* VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              version=${GITHUB_REF_NAME#v}
+              suffix=
+              if [ "$version" != "$project" ]; then
+                echo "::error::tag $GITHUB_REF_NAME, but CMakeLists.txt says $project"; exit 1
+              fi ;;
+            *)
+              # Sorts before the release of the same number, and after older commits.
+              commit=$(TZ=UTC git log -1 --date=format-local:%Y%m%d%H%M --format=%cd).$(git rev-parse --short=7 HEAD)
+              version=$project-git$commit
+              suffix="~git$commit" ;;
+          esac
+          if [ "$PUBLISH" = true ] && [ -n "$DEVICES" ]; then
+            echo "::error::publish_repo needs all phones: a deploy replaces the whole repository"; exit 1
           fi
-          echo "matrix=$m" >> "$GITHUB_OUTPUT"
-          echo "$m"
+          python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update; sudo apt-get install -y python3-yaml; }
+          scripts/devices-matrix.py --images > "$RUNNER_TEMP/images.json"
+          images=$(python3 - "$RUNNER_TEMP/images.json" $DEVICES <<'EOF'
+          import json, sys
+          rows = json.load(open(sys.argv[1]))["include"]
+          wanted = sys.argv[2:] or [r["device"] for r in rows]
+          unknown = set(wanted) - {r["device"] for r in rows}
+          if unknown or not wanted:
+              sys.exit(f"no image for: {' '.join(sorted(unknown)) or 'any phone'}")
+          print(json.dumps({"include": [r for r in rows if r["device"] in wanted]}))
+          EOF
+          )
+          kernels=$(cd packaging/kernel && python3 -c 'import glob, json; print(json.dumps(sorted(d.split("/")[0] for d in glob.glob("*/version"))))')
+          {
+            echo "images=$images"
+            echo "kernels=$kernels"
+            echo "version=$version"
+            echo "suffix=$suffix"
+          } | tee -a "$GITHUB_OUTPUT"
 
-  packages:
+  kernel:
+    needs: plan
+    if: contains('all kernel', inputs.only || 'all')
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 330
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ${{ fromJSON(needs.plan.outputs.kernels) }}
+    container:
+      image: ubuntu:26.04
+      volumes: ["/usr:/host/usr", "/opt:/host/opt"]
+    env:
+      SOURCE: packaging/kernel/${{ matrix.kernel }}
     steps:
+      - name: Prepare the container
+        # git first: without it checkout downloads an archive without history. zstd: for
+        # actions/cache. The retries are for every apt-get in this job.
+        run: |
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git zstd
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Free disk space
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - id: key
         run: |
-          # the standard runner disk is small; chroots, ccache and images need several GB
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          df -h / | tail -1
-
-      - name: Install pmbootstrap and pmaports
-        # pmbootstrap is not on PyPI: the release tarball from gitlab.postmarketos.org, run in
-        # place (what the postmarketOS docs describe for installing from git).
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends git openssl python3 python3-yaml zstd
-          packaging/pmos/setup-pmbootstrap.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Restore pmbootstrap caches
+          # git's checksums of the directory and of the script that builds it
+          key=$(git rev-parse "HEAD:$SOURCE" HEAD:packaging/deb/build.sh | sha256sum | cut -c1-20)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - id: built
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.local/var/pmbootstrap/cache_ccache_aarch64
-            ~/.local/var/pmbootstrap/cache_distfiles
-            ~/.local/var/pmbootstrap/cache_apk_aarch64
-          key: pmb-${{ env.PMBOOTSTRAP_VERSION }}-${{ hashFiles('packaging/pmos/**/APKBUILD') }}
-          restore-keys: pmb-${{ env.PMBOOTSTRAP_VERSION }}-
-
-      - name: Sign with the Vera release key
-        env:
-          VERA_APK_KEY: ${{ secrets.VERA_APK_KEY }}
+          path: out/deb
+          key: kernel-${{ matrix.kernel }}-${{ steps.key.outputs.key }}
+      - name: Restore the compiler cache
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: out/ccache
+          key: ccache-kernel-${{ matrix.kernel }}-${{ steps.key.outputs.key }}
+          restore-keys: ccache-kernel-${{ matrix.kernel }}-
+      - name: Free disk space
+        # The runner's disk is small. /host is the runner itself.
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
-          # With the secret (tags, publishing) every apk is signed with the release key, so
-          # phones accept them from the apk repository. Without it (images only)
-          # pmbootstrap makes a throwaway key itself.
-          [ -n "$VERA_APK_KEY" ] || { echo "no VERA_APK_KEY: throwaway signing key"; exit 0; }
-          d="$HOME/.local/var/pmbootstrap/config_abuild"
-          sudo mkdir -p "$d"
-          printf '%s\n' "$VERA_APK_KEY" | sudo tee "$d/vera-release.rsa" >/dev/null
-          sudo cp packaging/pmos/postmarketos-ui-tessera/vera-release.rsa.pub "$d/vera-release.rsa.pub"
-          echo 'PACKAGER_PRIVKEY="/home/pmos/.abuild/vera-release.rsa"' | sudo tee "$d/abuild.conf" >/dev/null
-          sudo chown -R 12345:12345 "$d"
-          sudo chmod 600 "$d/vera-release.rsa"
-          echo "signing with the Vera release key"
-
-      - name: Build packages (native aarch64, runs check() = ctest)
-        run: packaging/pmos/build-local.sh
-
-      - name: Show the pmbootstrap log on failure
-        # pmbootstrap prints only "Couldn't build ...": the compiler or test output is in its
-        # log.txt, which goes away with the runner.
-        if: failure()
+          rm -rf /host/usr/share/dotnet /host/usr/local/lib/android /host/usr/local/share/boost \
+            /host/opt/ghc /host/opt/hostedtoolcache/CodeQL
+          df -h . | tail -1
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
-          log="$HOME/.local/var/pmbootstrap/log.txt"
-          sudo cp "$log" "$RUNNER_TEMP/pmbootstrap-log.txt" 2>/dev/null && sudo chmod 644 "$RUNNER_TEMP/pmbootstrap-log.txt" || true
-          sudo tail -n 300 "$log" || true
-
-      - name: Keep the pmbootstrap log on failure
+          mkdir -p out
+          export CCACHE_DIR="$GITHUB_WORKSPACE/out/ccache" CCACHE_MAXSIZE=2G
+          packaging/deb/build.sh --out out/deb --work out/work "$SOURCE" 2>&1 | tee out/build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debs-kernel-${{ matrix.kernel }}
+          path: out/deb/*.deb
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+      - name: Keep the log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: log-packages
-          path: ${{ runner.temp }}/pmbootstrap-log.txt
+          name: log-kernel-${{ matrix.kernel }}
+          path: out/build.log
           if-no-files-found: ignore
+          overwrite: true
 
-      - name: Bundle packages and the signing key's public half for the image jobs
-        # Artifacts of a public repository can be downloaded by anyone signed in to GitHub: the
-        # private key (config_abuild/*.rsa) must never be in one. The image jobs only trust the
-        # .pub (build-images.sh); abuild.conf stays so pmbootstrap does not make a new key.
-        run: |
-          set -eu
-          work="$HOME/.local/var/pmbootstrap"
-          sudo tar -C "$work" --exclude='config_abuild/*.rsa' -cf - packages config_abuild version \
-            | zstd -3 -T0 -o "$RUNNER_TEMP/seed.tar.zst"
-          if zstd -dc "$RUNNER_TEMP/seed.tar.zst" | tar -t | grep -E '\.rsa$'; then
-            echo "::error::a private key ended up in the seed artifact"; exit 1
-          fi
-          ls -l "$RUNNER_TEMP/seed.tar.zst"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: seed
-          path: ${{ runner.temp }}/seed.tar.zst
-          retention-days: 7
-          compression-level: 0
-
-  images:
-    needs: [matrix, packages]
+  parts:
+    # Third-party sources: slow to build, and they change rarely.
+    needs: plan
+    if: contains('all parts tessera', inputs.only || 'all')
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      # each job has its own runner and disk; this only bounds the number of concurrent runners
-      max-parallel: 6
-      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+      matrix:
+        include:
+          - name: sherpa-onnx
+            sources: packaging/deb/sherpa-onnx
+          - name: libcamera
+            sources: packaging/deb/libcamera
+          # iio-sensor-proxy is built against libssc, in this order
+          - name: sensors
+            sources: packaging/deb/libssc packaging/deb/iio-sensor-proxy
+          - name: tools
+            sources: packaging/deb/xwayland-satellite packaging/deb/lpac
+          - name: voice-models
+            sources: packaging/deb/tessera-voice-models
+          - name: music
+            sources: packaging/deb/tessera-app-music
+    container:
+      image: ubuntu:26.04
+      # an init process reaps orphans; some test suites wait for that
+      options: --init
+    env:
+      SOURCES: ${{ matrix.sources }}
     steps:
+      - name: Prepare the container
+        # git first: without it checkout downloads an archive without history. zstd: for
+        # actions/cache. The retries are for every apt-get in this job.
+        run: |
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git zstd
       - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - id: key
+        run: |
+          key=$(git rev-parse $(printf 'HEAD:%s ' $SOURCES packaging/deb/build.sh) | sha256sum | cut -c1-20)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: out/deb
+          key: part-${{ matrix.name }}-${{ steps.key.outputs.key }}
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        env:
+          # libcamera's own tests want camera devices and are the only ones here
+          DEB_BUILD_OPTIONS: nocheck
+        run: |
+          mkdir -p out
+          packaging/deb/build.sh --out out/deb --work out/work $SOURCES 2>&1 | tee out/build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debs-part-${{ matrix.name }}
+          path: out/deb/*.deb
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+      - name: Keep the log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-part-${{ matrix.name }}
+          path: out/build.log
+          if-no-files-found: ignore
+          overwrite: true
 
+  tessera:
+    # Vera itself, built against the sherpa-onnx and libcamera of "parts"; runs its tests.
+    needs: [plan, parts]
+    if: contains('all tessera', inputs.only || 'all')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    container:
+      image: ubuntu:26.04
+      # an init process reaps orphans; the app host's tests wait for that
+      options: --init
+      volumes: ["/usr:/host/usr", "/opt:/host/opt"]
+    steps:
+      - name: Prepare the container
+        # git first: without it checkout downloads an archive without history. zstd: for
+        # actions/cache. The retries are for every apt-get in this job.
+        run: |
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git zstd
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Free disk space
+        # The runner's disk is small. /host is the runner itself.
         run: |
-          # the standard runner disk is small; chroots, ccache and images need several GB
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
-          df -h / | tail -1
-
-      - name: Install pmbootstrap and pmaports
-        # pmbootstrap is not on PyPI: the release tarball from gitlab.postmarketos.org, run in
-        # place (what the postmarketOS docs describe for installing from git).
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends git openssl python3 python3-yaml zstd
-          packaging/pmos/setup-pmbootstrap.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
+          rm -rf /host/usr/share/dotnet /host/usr/local/lib/android /host/usr/local/share/boost \
+            /host/opt/ghc /host/opt/hostedtoolcache/CodeQL
+          df -h . | tail -1
       - uses: actions/download-artifact@v4
         with:
-          name: seed
-          path: ${{ runner.temp }}
-
-      - name: Prepare the seed (packages + key) and stage the UI package
+          pattern: debs-part-*
+          path: out/deb
+          merge-multiple: true
+      - name: Build
+        env:
+          SUFFIX: ${{ needs.plan.outputs.suffix }}
         run: |
-          set -eu
-          mkdir -p "$HOME/seed"
-          zstd -d -c "$RUNNER_TEMP/seed.tar.zst" | sudo tar -C "$HOME/seed" -xf -
-          # install resolves the UI meta package from the staged APKBUILDs in pmaports/temp
-          packaging/pmos/build-local.sh --no-build
+          ls out/deb > out/parts.txt
+          packaging/deb/build.sh --out out/deb --work out/work --version-suffix "$SUFFIX" \
+            packaging/deb/tessera packaging/deb/tessera-phone 2>&1 | tee out/build.log
+          # only what was built here goes into this job's artifact
+          mkdir out/new
+          for f in out/deb/*.deb; do
+            grep -qxF "${f##*/}" out/parts.txt || mv "$f" out/new/
+          done
+          ls -l out/new
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debs-tessera
+          path: out/new/*.deb
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+      - name: Keep the logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-tessera
+          path: |
+            out/build.log
+            out/work/tessera/src/build/Testing/Temporary/LastTest*.log
+          if-no-files-found: ignore
+          overwrite: true
 
+  image:
+    needs: [plan, kernel, parts, tessera]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.images) }}
+    container:
+      image: ubuntu:26.04
+      # build-image.sh mounts /proc, /sys and /dev in the new root file system
+      options: --privileged
+      volumes: ["/usr:/host/usr", "/opt:/host/opt"]
+    env:
+      DEVICE: ${{ matrix.device }}
+    steps:
+      - name: Prepare the container
+        # git first: without it checkout downloads an archive without history. zstd: for
+        # actions/cache. The retries are for every apt-get in this job.
+        run: |
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git zstd
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Free disk space
+        # The runner's disk is small. /host is the runner itself.
+        run: |
+          rm -rf /host/usr/share/dotnet /host/usr/local/lib/android /host/usr/local/share/boost \
+            /host/opt/ghc /host/opt/hostedtoolcache/CodeQL
+          df -h . | tail -1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: debs-*
+          path: out/deb
+          merge-multiple: true
+      - name: Build the phone's package
+        env:
+          SUFFIX: ${{ needs.plan.outputs.suffix }}
+        run: |
+          ls out/deb > out/before.txt
+          packaging/deb/build.sh --out out/deb --work out/work --version-suffix "$SUFFIX" \
+            "packaging/devices/$DEVICE" 2>&1 | tee out/build.log
+          mkdir out/device
+          for f in out/deb/*.deb; do
+            grep -qxF "${f##*/}" out/before.txt || cp "$f" out/device/
+          done
+          ls -l out/device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-${{ matrix.device }}
+          path: out/device/*.deb
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
       - name: Build the image
         env:
-          TIER: ${{ matrix.tier }}
-          DEVICE: ${{ matrix.device }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          set -eu
-          # file names: vera-<version>-<device>; the tag's version on a release, else pkgver
-          args=""
-          case "$GITHUB_REF" in refs/tags/v*) args="--version ${GITHUB_REF_NAME#v}" ;; esac
-          [ -z "$TIER" ] || args="$args --tier $TIER"
-          # shellcheck disable=SC2086
-          packaging/pmos/build-images.sh --skip-build --seed "$HOME/seed" -j 1 $args -o "$PWD/out" "$DEVICE"
-
+          packaging/image/build-image.sh --version "$VERSION" --out out/image --debs out/deb "$DEVICE" \
+            2>&1 | tee -a out/build.log
       - uses: actions/upload-artifact@v4
         with:
           name: image-${{ matrix.device }}
           path: |
-            out/${{ matrix.device }}/vera-*
-            out/${{ matrix.device }}/SHA256SUMS
+            out/image/vera-*
+            out/image/SHA256SUMS
           retention-days: 14
           compression-level: 0
           if-no-files-found: error
-
-      - name: Keep the build log on failure
+      - name: Keep the log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: log-${{ matrix.device }}
-          path: out/${{ matrix.device }}/build.log
+          name: log-image-${{ matrix.device }}
+          path: out/build.log
           if-no-files-found: ignore
+          overwrite: true
 
   release:
-    # Runs when some device images failed too: the release gets every image that built (the
-    # failed devices are listed in the log), instead of no release at all.
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.images.result != 'skipped' }}
-    needs: images
+    # Runs when some phones' images failed too: the release gets every image that was built (the
+    # failed ones are named in the run), instead of no release at all.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.image.result != 'skipped' }}
+    needs: image
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:
@@ -238,25 +410,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
           cd assets
-          # per-device SHA256SUMS overwrote each other in the merge: recompute over the set
+          # the phones' SHA256SUMS overwrote each other in the merge: make one for all files
           rm -f SHA256SUMS
-          ls vera-* >/dev/null 2>&1 || { echo "release: no device image built" >&2; exit 1; }
-          [ "${{ needs.images.result }}" = success ] || echo "::warning::some device images failed; the release has the ones that built"
+          ls vera-*.img.zst >/dev/null 2>&1 || { echo "release: no image was built" >&2; exit 1; }
+          [ "${{ needs.image.result }}" = success ] || echo "::warning::some images failed; the release has the ones that were built"
           sha256sum vera-* > SHA256SUMS
           cat SHA256SUMS
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Vera ${GITHUB_REF_NAME#v}" --notes "Images for each supported device (flash instructions: docs/INSTALL-FP4.md and docs/RELEASING.md). Phones already running Vera update with apk upgrade."
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Vera ${GITHUB_REF_NAME#v}" --notes "Images for each supported phone (flash instructions: docs/INSTALL-FP4.md). Phones already running Vera on Ubuntu update with: sudo apt update && sudo apt full-upgrade"
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber vera-* SHA256SUMS
 
   repo:
-    # The signed apk repository on GitHub Pages: phones get new versions with `apk upgrade`.
-    # A Pages deploy replaces the whole site, so this deploys the website (site/) with it;
-    # pages.yml does the reverse. Same concurrency group: one deploy at a time.
+    # The signed apt repository on GitHub Pages. A Pages deploy replaces the whole site, so this
+    # deploys the website (site/) with it; pages.yml does the reverse. Same concurrency group:
+    # one deploy at a time. Needs every image: phones must not get an update whose packages do
+    # not even make an image.
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_repo
-    needs: packages
-    runs-on: ubuntu-24.04-arm
+    needs: [kernel, parts, tessera, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -272,21 +445,26 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: seed
-          path: ${{ runner.temp }}
-      - name: Sign the index
+          pattern: debs-*
+          path: out/deb
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: device-*
+          path: out/deb
+          merge-multiple: true
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils dpkg gpg python3-yaml xz-utils
+      - name: Make and sign the repository
         env:
-          VERA_APK_KEY: ${{ secrets.VERA_APK_KEY }}
+          VERA_APT_KEY: ${{ secrets.VERA_APT_KEY }}
         run: |
-          set -eu
-          [ -n "$VERA_APK_KEY" ] || { echo "secret VERA_APK_KEY is not set (docs/RELEASING.md)"; exit 1; }
-          mkdir -p "$HOME/seed"
-          zstd -d -c "$RUNNER_TEMP/seed.tar.zst" | sudo tar -C "$HOME/seed" -xf -
-          sudo chown -R "$USER" "$HOME/seed"
-          packaging/pmos/publish-repo.sh --packages "$HOME/seed/packages" --out "$RUNNER_TEMP/apk"
+          [ -n "$VERA_APT_KEY" ] || { echo "::error::secret VERA_APT_KEY is not set (docs/RELEASING.md)"; exit 1; }
+          packaging/apt/publish.sh --debs out/deb --out out/apt
       - name: Build the site
-        # the pages site root is /<repo>/: the repository lives in its apk/ directory
-        run: python3 scripts/site-build.py --out _site --apk "$RUNNER_TEMP/apk"
+        # the site's root is /<repo>/: the repository is its apt/ directory
+        run: python3 scripts/site-build.py --out _site --apt out/apt
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

@@ -1,24 +1,18 @@
 # The project website on GitHub Pages (https://v3ai.github.io/tessera/): landing page,
 # phone list and the web installer, built from site/ by scripts/site-build.py.
 #
-# A Pages deploy replaces the whole site, and the signed apk repository phones update from
-# lives in it too (apk/, published by images.yml on a release). So this workflow copies the
-# live apk/ into the new site, and both workflows share the "pages" concurrency group:
-# one deploy at a time, each starting from the other's result.
+# A Pages deploy replaces the whole site, and the signed apt repository phones update from
+# lives in it too (apt/, published by images.yml on a release). So this workflow copies the
+# live apt/ into the new site, and both workflows share the "pages" concurrency group:
+# one deploy at a time, each starting from the other's result. No live apt/ yet is fine.
 name: pages
 
+# By hand only for now: the site in the tree describes the Ubuntu images, and the newest release
+# does not have them yet. The first release on the new base deploys it (images.yml, job "repo");
+# then put the push trigger back: branches main; paths site/**, scripts/site-build.py,
+# scripts/devices-matrix.py, packaging/devices/**, packaging/branding/**, docs/screens/**,
+# docs/INSTALL-FP4.md, this file.
 on:
-  push:
-    branches: [main]
-    paths:
-      - site/**
-      - scripts/site-build.py
-      - scripts/devices-matrix.py
-      - packaging/devices/**
-      - packaging/branding/**
-      - docs/screens/**
-      - docs/INSTALL-FP4.md
-      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -44,7 +38,7 @@ jobs:
         run: |
           python3 scripts/site-build.py --check
           python3 scripts/site-build.py --out _site \
-            --mirror-apk "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apk"
+            --mirror-apt "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apt"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

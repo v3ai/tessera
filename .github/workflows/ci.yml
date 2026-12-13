@@ -1,5 +1,7 @@
 # Cheap check on pull requests: host (x86) build + tests, as scripts/build.sh and
-# scripts/test.sh do on a developer machine. No images, no packages (images.yml).
+# scripts/test.sh do on a developer machine. No images, no packages (images.yml builds those
+# on arm64 with packaging/deb/build.sh; its build dependencies are in
+# packaging/deb/tessera/debian/control and must stay in step with the list below).
 #
 # Qt >= 6.8 is required (docs/HOST-DEPS.md). ubuntu-24.04 runners ship Qt 6.4, so the job
 # runs in an ubuntu:26.04 container (Qt 6.10, what the project is developed with).
@@ -55,6 +57,13 @@ jobs:
           sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
           locale-gen
       - uses: actions/checkout@v4
+      # The package build scripts cannot run here (arm64, root, hours); a syntax error in
+      # them would only show in images.yml.
+      - name: Check package scripts
+        run: |
+          for f in packaging/deb/build.sh packaging/deb/*/prepare.sh; do
+            [ -e "$f" ] && sh -n "$f"
+          done
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
