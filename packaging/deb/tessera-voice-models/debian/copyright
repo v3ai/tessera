@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: sherpa-onnx speech models
+Source: https://github.com/k2-fsa/sherpa-onnx
+
+Files: *
+Copyright: see LICENSE-models.txt
+License: Apache-2.0 and MIT and public-domain
+ The licence of each model, and where it came from, is in LICENSE-models.txt
+ (installed next to the models). On Debian and Ubuntu systems the full text of
+ the Apache License 2.0 is in /usr/share/common-licenses/Apache-2.0.

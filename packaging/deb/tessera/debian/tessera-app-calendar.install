@@ -1,0 +1,5 @@
+usr/bin/tessera-app-calendar
+usr/lib/tessera/libtessera_app_calendar.so
+usr/lib/tessera/qml/TesseraApp/Calendar
+usr/share/applications/org.tessera.Calendar.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Calendar*.svg

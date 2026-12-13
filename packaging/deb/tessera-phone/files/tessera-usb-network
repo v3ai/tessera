@@ -1,0 +1,88 @@
+#!/bin/sh
+# The USB network: a computer on the cable sees a network card (NCM; Linux and Windows 11
+# bring the driver), gets an address from the phone and reaches it at 172.16.42.1 (SSH).
+#
+#   tessera-usb-network start|stop     (root; tessera-usb-network.service)
+#
+# start makes the gadget and stays in the foreground as its DHCP server (dnsmasq). The computer
+# gets an address only, no router and no DNS server: its own internet connection stays as it is.
+set -eu
+
+gadget=/sys/kernel/config/usb_gadget/tessera
+iface=usb0 # the only gadget network of the phone; 50-tessera-usb0.link keeps the name
+address=172.16.42.1
+
+# The kernel wants every link and directory removed one by one, in this order.
+remove_gadget() {
+    [ -d "$gadget" ] || return 0
+    echo > "$gadget/UDC" 2>/dev/null || true
+    rm -f "$gadget/os_desc/c.1" "$gadget/configs/c.1/ncm.usb0"
+    for d in "$gadget/configs/c.1/strings/0x409" "$gadget/configs/c.1" "$gadget/functions/ncm.usb0" \
+        "$gadget/strings/0x409" "$gadget"; do
+        [ ! -d "$d" ] || rmdir "$d"
+    done
+}
+
+# A number that belongs to this phone and does not tell its machine id: same addresses on every
+# boot, so the computer recognises the network.
+hash_of() { echo "tessera-usb $1 $(cat /etc/machine-id)" | sha256sum | cut -c "1-$2"; }
+mac_of() { echo "02$(hash_of "$1" 10)" | sed 's/../&:/g; s/:$//'; } # 02: a locally assigned address
+
+make_gadget() {
+    udc="$(ls /sys/class/udc | head -n 1)"
+    [ -n "$udc" ] || { echo "tessera-usb-network: no USB device controller" >&2; exit 1; }
+    modprobe libcomposite 2>/dev/null || true # built into some kernels
+    mkdir "$gadget"
+    cd "$gadget"
+    echo 0x1d6b > idVendor  # Linux Foundation
+    echo 0x0104 > idProduct # Multifunction Composite Gadget
+    echo 0x0200 > bcdUSB
+    mkdir strings/0x409
+    hash_of serial 16 > strings/0x409/serialnumber
+    echo Vera > strings/0x409/manufacturer
+    echo "Vera phone" > strings/0x409/product
+    mkdir configs/c.1 configs/c.1/strings/0x409
+    echo "USB network" > configs/c.1/strings/0x409/configuration
+    mkdir functions/ncm.usb0
+    mac_of phone > functions/ncm.usb0/dev_addr
+    mac_of computer > functions/ncm.usb0/host_addr
+    # Tells Windows to load its NCM driver by itself.
+    if [ -e functions/ncm.usb0/os_desc/interface.ncm/compatible_id ]; then
+        echo WINNCM > functions/ncm.usb0/os_desc/interface.ncm/compatible_id
+        echo 0xcd > os_desc/b_vendor_code
+        echo MSFT100 > os_desc/qw_sign
+        echo 1 > os_desc/use
+        ln -s configs/c.1 os_desc/c.1
+    fi
+    ln -s functions/ncm.usb0 configs/c.1/ncm.usb0
+    echo "$udc" > UDC
+    cd /
+}
+
+case "${1:-}" in
+start)
+    remove_gadget # left by a run that was killed
+    make_gadget
+    i=0
+    until [ -e "/sys/class/net/$iface" ]; do
+        [ "$i" -lt 50 ] || { echo "tessera-usb-network: no $iface" >&2; exit 1; }
+        sleep 0.1
+        i=$((i + 1))
+    done
+    ip address replace "$address/24" dev "$iface"
+    ip link set "$iface" up
+    # port=0: no DNS. Empty options 3 and 6: no router, no DNS server.
+    exec dnsmasq --keep-in-foreground --conf-file=/dev/null --log-facility=- --port=0 \
+        --interface="$iface" --bind-interfaces --dhcp-authoritative \
+        --dhcp-range=172.16.42.2,172.16.42.20,255.255.255.0,1h \
+        --dhcp-option=3 --dhcp-option=6 \
+        --dhcp-leasefile=/run/tessera-usb-network.leases --pid-file=/run/tessera-usb-network.pid
+    ;;
+stop)
+    remove_gadget
+    ;;
+*)
+    echo "usage: tessera-usb-network start|stop" >&2
+    exit 2
+    ;;
+esac

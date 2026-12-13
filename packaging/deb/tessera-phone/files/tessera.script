@@ -1,0 +1,192 @@
+# Vera boot splash (Plymouth script theme). Original work.
+#
+# Just the "Vera" wordmark (wordmark.png, white on black), centred on the
+# screen. It fades in once and then stays still while the system boots: no
+# animation after the fade, so nothing redraws on framebuffer-only stages.
+#
+# Messages come from the initramfs and systemd (`plymouth display-message`,
+# `plymouth update --status=warning|error`): progress, fsck and errors.
+# Ordinary progress messages are not drawn: the boot screen shows only the wordmark. A message is shown once the
+# status is a warning or an error (fsck, a missing partition), so a boot that
+# stops still says why. Password / question prompts (systemd-ask-password) are
+# shown as text so an unlock request is never invisible.
+#
+# Plymouth calls the refresh function about 50 times a second.
+
+#----------------------------------------
+# Layout
+#----------------------------------------
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+global.win_x = Window.GetX();
+global.win_y = Window.GetY();
+global.win_w = Window.GetWidth();
+global.win_h = Window.GetHeight();
+global.short_side = Math.Min(win_w, win_h);
+
+# The same size the wordmark had under the old V (0.36 x 0.19 of the short side,
+# about 74 px high on the FP4), now alone and centred.
+global.word_h = Math.Int(short_side * 0.068);
+word_src = Image("wordmark.png");
+word_image = word_src.Scale(Math.Int(word_src.GetWidth() * word_h / word_src.GetHeight()), word_h);
+
+global.word_sprite = Sprite(word_image);
+word_sprite.SetPosition(win_x + win_w / 2 - word_image.GetWidth() / 2,
+                        win_y + win_h / 2 - word_image.GetHeight() / 2, 1);
+word_sprite.SetOpacity(0);
+global.word_opacity = 0;
+
+global.font_px = Math.Int(Math.Max(16, short_side / 26));
+global.message_font = "Sans " + font_px;
+
+global.message_sprite = Sprite();
+global.prompt_sprite = Sprite();
+global.entry_sprite = Sprite();
+
+#----------------------------------------
+# Fade in
+#----------------------------------------
+
+global.t = 0;              # seconds since the theme started
+global.fade_len = 0.6;     # the wordmark fades in, then stays
+
+fun set_word(opacity)
+{
+    # Only touch the sprite when its opacity changed: redraws are not free on
+    # framebuffer-only devices.
+    if (Math.Abs(word_opacity - opacity) > 0.004)
+    {
+        word_sprite.SetOpacity(opacity);
+        global.word_opacity = opacity;
+    }
+}
+
+fun refresh_callback()
+{
+    if (t >= fade_len)
+        return;
+    global.t = t + 0.02;
+    x = Math.Min(1, t / fade_len);
+    # ease-out: 1 - (1 - x)^2
+    set_word(1 - (1 - x) * (1 - x));
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+#----------------------------------------
+# Messages
+#----------------------------------------
+
+fun text_image(text, kind)
+{
+    if (kind == "error")
+        return Image.Text(text, 1, 0.35, 0.3, 1, message_font, "center");
+    if (kind == "warning")
+        return Image.Text(text, 1, 0.8, 0.2, 1, message_font, "center");
+    return Image.Text(text, 0.62, 0.62, 0.66, 1, message_font, "center");
+}
+
+global.status = "normal";  # normal | warning | error
+global.message_text = "";  # last message, drawn only while status is not normal
+
+fun place_centered(sprite, image, top)
+{
+    sprite.SetImage(image);
+    sprite.SetPosition(win_x + win_w / 2 - image.GetWidth() / 2, top, 10000);
+}
+
+fun draw_message()
+{
+    if (status == "normal" || message_text == "")
+    {
+        global.message_sprite = Sprite();
+        return;
+    }
+    image = text_image(message_text, status);
+    place_centered(message_sprite, image, win_y + win_h * 0.80);
+}
+
+fun display_message_callback(text)
+{
+    global.message_text = text;
+    draw_message();
+}
+
+fun hide_message_callback(text)
+{
+    global.message_text = "";
+    global.status = "normal";
+    draw_message();
+}
+
+Plymouth.SetDisplayMessageFunction(display_message_callback);
+Plymouth.SetHideMessageFunction(hide_message_callback);
+
+# The status may arrive before or after its message: a warning or an error also
+# draws the message already received. A later normal status (systemd reports
+# unit progress here too) leaves a drawn warning in place.
+fun update_status_callback(new_status)
+{
+    if (new_status == "warning" || new_status == "error")
+    {
+        global.status = new_status;
+        draw_message();
+    }
+    else
+        global.status = "normal";
+}
+
+Plymouth.SetUpdateStatusFunction(update_status_callback);
+
+#----------------------------------------
+# Password and question prompts
+#----------------------------------------
+
+fun show_prompt(prompt, entry)
+{
+    top = win_y + win_h * 0.68;
+    if (prompt == "")
+        prompt = " ";
+    prompt_image = text_image(prompt, "normal");
+    place_centered(prompt_sprite, prompt_image, top);
+    if (entry == "")
+        entry = " ";
+    entry_image = Image.Text(entry, 1, 1, 1, 1, message_font, "center");
+    place_centered(entry_sprite, entry_image, top + prompt_image.GetHeight() * 1.5);
+}
+
+fun display_password_callback(prompt, bullets)
+{
+    stars = "";
+    for (i = 0; i < bullets; i = i + 1)
+        stars = stars + "*";
+    show_prompt(prompt, stars);
+}
+
+fun display_question_callback(prompt, entry)
+{
+    show_prompt(prompt, entry);
+}
+
+fun display_normal_callback()
+{
+    global.prompt_sprite = Sprite();
+    global.entry_sprite = Sprite();
+}
+
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayQuestionFunction(display_question_callback);
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+#----------------------------------------
+# Quit: leave the wordmark on screen for the hand-over to the shell
+#----------------------------------------
+
+fun quit_callback()
+{
+    word_sprite.SetOpacity(1);
+}
+
+Plymouth.SetQuitFunction(quit_callback);

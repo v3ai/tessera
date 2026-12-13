@@ -1,0 +1,5 @@
+usr/bin/tessera-app-settings
+usr/lib/tessera/libtessera_app_settings.so
+usr/lib/tessera/qml/TesseraApp/Settings
+usr/share/applications/org.tessera.Settings.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Settings*.svg

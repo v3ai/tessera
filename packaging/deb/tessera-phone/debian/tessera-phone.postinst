@@ -1,0 +1,20 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+	# The boot splash. The initramfs hook of plymouth copies the theme this alternative names;
+	# the priority is above every theme of the distribution.
+	update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth \
+		/usr/share/plymouth/themes/tessera/tessera.plymouth 300
+
+	# On the first installation only: what the owner switches off later stays off.
+	if [ -z "$2" ]; then
+		systemctl enable vera-session.service nftables.service tessera-boost.socket
+	fi
+
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+	fi
+fi
+
+#DEBHELPER#

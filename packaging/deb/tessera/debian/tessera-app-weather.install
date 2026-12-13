@@ -1,0 +1,5 @@
+usr/bin/tessera-app-weather
+usr/lib/tessera/libtessera_app_weather.so
+usr/lib/tessera/qml/TesseraApp/Weather
+usr/share/applications/org.tessera.Weather.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Weather*.svg

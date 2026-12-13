@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Vera
+Description=Vera boot splash: the V mark with a gentle shimmer
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/tessera
+ScriptFile=/usr/share/plymouth/themes/tessera/tessera.script

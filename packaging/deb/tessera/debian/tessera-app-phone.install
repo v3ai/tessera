@@ -1,0 +1,5 @@
+usr/bin/tessera-app-phone
+usr/lib/tessera/libtessera_app_phone.so
+usr/lib/tessera/qml/TesseraApp/Phone
+usr/share/applications/org.tessera.Phone.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Phone*.svg

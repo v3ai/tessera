@@ -1,0 +1,5 @@
+usr/bin/tessera-app-reminders
+usr/lib/tessera/libtessera_app_reminders.so
+usr/lib/tessera/qml/TesseraApp/Reminders
+usr/share/applications/org.tessera.Reminders.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Reminders*.svg

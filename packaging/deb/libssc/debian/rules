@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+# The tests run against a mock server written in Python; nothing to test on a build host.
+override_dh_auto_test:
+
+# meson also installs the Python mock server of the tests, which is not packaged. (The default is
+# to fail.)
+override_dh_missing:
+	dh_missing --list-missing

@@ -1,0 +1,6 @@
+usr/bin/tessera-app-browser
+usr/lib/tessera/libtessera_app_browser.so
+usr/lib/tessera/qml/TesseraApp/Browser
+usr/share/applications/org.tessera.Browser.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Browser*.svg
+usr/bin/tessera-app-browser-engine

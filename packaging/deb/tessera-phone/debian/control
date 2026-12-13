@@ -1,0 +1,117 @@
+Source: tessera-phone
+Section: metapackages
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://example.invalid/tessera
+Rules-Requires-Root: no
+
+Package: tessera-phone
+Architecture: all
+Depends: ${misc:Depends},
+ vera-archive-keyring,
+ tessera,
+ tessera-app-bash,
+ tessera-app-browser,
+ tessera-app-calculator,
+ tessera-app-calendar,
+ tessera-app-camera,
+ tessera-app-clock,
+ tessera-app-contacts,
+ tessera-app-files,
+ tessera-app-messages,
+ tessera-app-music,
+ tessera-app-notes,
+ tessera-app-phone,
+ tessera-app-photos,
+ tessera-app-reminders,
+ tessera-app-settings,
+ tessera-app-weather,
+ tessera-appimage,
+ adwaita-icon-theme,
+ alsa-ucm-conf,
+ alsa-utils,
+ bluez,
+ bluez-obexd,
+ ca-certificates,
+ callaudiod,
+ curl,
+ dbus,
+ dbus-user-session,
+ dnsmasq-base,
+ e2fsprogs,
+ feedbackd,
+ feedbackd-device-themes,
+ fonts-inter,
+ fonts-noto-color-emoji,
+ iio-sensor-proxy,
+ initramfs-tools,
+ iproute2,
+ kbd,
+ kmod,
+ libnss-systemd,
+ libpam-systemd,
+ libspa-0.2-bluetooth,
+ locales,
+ mobile-broadband-provider-info,
+ modemmanager,
+ network-manager,
+ network-manager-config-connectivity-ubuntu,
+ nftables,
+ openssh-server,
+ pipewire,
+ pipewire-alsa,
+ pipewire-pulse,
+ plymouth,
+ plymouth-label,
+ polkitd,
+ procps,
+ pulseaudio-utils,
+ rfkill,
+ rtkit,
+ sudo,
+ systemd-resolved,
+ systemd-sysv,
+ systemd-timesyncd,
+ systemd-zram-generator,
+ tzdata,
+ udev,
+ upower,
+ wayland-utils,
+ wireless-regdb,
+ wireplumber,
+ wpasupplicant,
+ xdg-desktop-portal,
+ xdg-desktop-portal-gtk,
+ xdg-user-dirs,
+ xdg-utils,
+ xwayland,
+ xwayland-satellite,
+ zstd
+Recommends: fonts-droid-fallback,
+ fonts-noto-core,
+ gnome-text-editor,
+ iputils-ping,
+ less,
+ nano,
+ sherpa-onnx,
+ tessera-face,
+ tessera-voice-models,
+ tessera-voice-wake
+Description: Vera on a phone: everything it needs installed, and its system settings
+ Installing this package makes an Ubuntu system a Vera phone: the shell, its
+ apps and the services they use, the session started at boot, the boot
+ splash, the firewall, the USB network, and settings for sound, network,
+ modem, memory and responsiveness.
+ .
+ Face unlock and the voice assistant (about 100 MB) are recommended: a phone
+ with little memory works without them.
+
+Package: vera-archive-keyring
+Section: misc
+Architecture: all
+Depends: ${misc:Depends}, ca-certificates
+Description: Key, source and pin of the Vera apt repository
+ With this package "apt upgrade" also updates Vera. The pin makes apt prefer
+ this repository for the packages Vera builds itself.

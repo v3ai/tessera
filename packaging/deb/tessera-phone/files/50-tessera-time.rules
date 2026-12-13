@@ -1,0 +1,13 @@
+// Tessera: the user of the active local session (the phone's owner) may set the
+// clock, the time zone and automatic time through systemd-timedated
+// (org.freedesktop.timedate1) without a password: Settings > Date & Time, and
+// the shell setting the time from the cellular network while NTP has not
+// synced. Installed to /usr/share/polkit-1/rules.d/50-tessera-time.rules.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.timedate1.set-time" ||
+         action.id == "org.freedesktop.timedate1.set-timezone" ||
+         action.id == "org.freedesktop.timedate1.set-ntp") &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

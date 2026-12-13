@@ -1,0 +1,5 @@
+usr/bin/tessera-app-photos
+usr/lib/tessera/libtessera_app_photos.so
+usr/lib/tessera/qml/TesseraApp/Photos
+usr/share/applications/org.tessera.Photos.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Photos*.svg

@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: lpac
+Source: https://github.com/estkme-group/lpac
+
+Files: *
+Copyright: eSTK.me Group and contributors
+License: AGPL-3.0-only and LGPL-2.0-only and MIT
+ See the LICENSE files in the source tree (lpac: AGPL-3.0, libeuicc: LGPL-2.0,
+ cJSON: MIT). The full texts are in /usr/share/common-licenses on Debian and
+ Ubuntu systems.

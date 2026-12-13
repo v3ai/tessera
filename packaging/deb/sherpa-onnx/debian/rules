@@ -1,0 +1,56 @@
+#!/usr/bin/make -f
+include /usr/share/dpkg/architecture.mk
+
+# GCC 15 no longer pulls <cstdint> in transitively; kaldi_native_io (fetched by
+# sherpa-onnx's cmake, not a patchable source here) uses int64_t without it.
+export DEB_CXXFLAGS_MAINT_APPEND = -include cstdint
+
+# sherpa-onnx's cmake installs into "lib" and copies the onnxruntime it linked
+# into the install tree; neither is wanted: Ubuntu's onnxruntime is a dependency.
+LIBDIR = debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)
+
+%:
+	dh $@ --buildsystem=cmake
+
+# FETCHCONTENT_FULLY_DISCONNECTED: debhelper turns it on, and cmake then does not even unpack the
+# dependency archives that are here already (prepare.sh).
+override_dh_auto_configure:
+	SHERPA_ONNXRUNTIME_INCLUDE_DIR=/usr/include/onnxruntime \
+	SHERPA_ONNXRUNTIME_LIB_DIR=/usr/lib/$(DEB_HOST_MULTIARCH) \
+	dh_auto_configure -- \
+		-DFETCHCONTENT_FULLY_DISCONNECTED=OFF \
+		-DCMAKE_BUILD_TYPE=MinSizeRel \
+		-DBUILD_SHARED_LIBS=ON \
+		-DSHERPA_ONNX_ENABLE_C_API=ON \
+		-DSHERPA_ONNX_ENABLE_BINARY=OFF \
+		-DSHERPA_ONNX_BUILD_C_API_EXAMPLES=OFF \
+		-DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF \
+		-DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF \
+		-DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=OFF \
+		-DSHERPA_ONNX_ENABLE_TESTS=OFF \
+		-DSHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=ON
+
+override_dh_auto_install:
+	dh_auto_install
+	rm -f debian/tmp/usr/lib/libonnxruntime*
+	mkdir -p $(LIBDIR)
+	mv debian/tmp/usr/lib/lib* $(LIBDIR)/
+	# The library has no SONAME: install it with the major version, the name
+	# modules/voice loads first. The -dev symlink is made in dh_install below.
+	mv $(LIBDIR)/libsherpa-onnx-c-api.so $(LIBDIR)/libsherpa-onnx-c-api.so.2
+
+override_dh_install:
+	dh_install
+	mkdir -p debian/sherpa-onnx-dev/usr/lib/$(DEB_HOST_MULTIARCH)
+	ln -s libsherpa-onnx-c-api.so.2 \
+		debian/sherpa-onnx-dev/usr/lib/$(DEB_HOST_MULTIARCH)/libsherpa-onnx-c-api.so
+
+# Not packaged: /usr/sherpa-onnx.pc, which names paths that are wrong here. (The default is to fail.)
+override_dh_missing:
+	dh_missing --list-missing
+
+# The libraries have no SONAME and find each other through their run path.
+override_dh_makeshlibs:
+
+override_dh_shlibdeps:
+	dh_shlibdeps -l$(CURDIR)/debian/sherpa-onnx/usr/lib/$(DEB_HOST_MULTIARCH)

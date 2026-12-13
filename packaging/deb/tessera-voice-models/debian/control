@@ -1,0 +1,23 @@
+Source: tessera-voice-models
+Section: sound
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13), bzip2
+Standards-Version: 4.7.2
+Homepage: https://github.com/k2-fsa/sherpa-onnx
+Rules-Requires-Root: no
+
+Package: tessera-voice-models
+Architecture: all
+Depends: espeak-ng, ${misc:Depends}
+Description: Speech models for the Vera voice assistant
+ Streaming speech recognition (icefall zipformer, LibriSpeech) and the voice
+ (piper "ljspeech medium"), installed to /usr/share/tessera/voice/<model>/.
+ espeak-ng is the text-to-phoneme step of the voice.
+
+Package: tessera-voice-wake
+Architecture: all
+Depends: ${misc:Depends}
+Description: The "Hey Vera" wake phrase model for the Vera assistant
+ Open-vocabulary keyword spotter (3.3M-parameter streaming zipformer, trained
+ on GigaSpeech) and the keyword list. Optional: leave it out for no wake phrase.

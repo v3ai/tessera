@@ -1,0 +1,10 @@
+usr/bin/tessera-app-kitgallery
+usr/lib/tessera/libtessera_app_kitgallery.so
+usr/lib/tessera/qml/TesseraApp/Kitgallery
+usr/share/applications/org.tessera.KitGallery.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.KitGallery*.svg
+usr/bin/tessera-app-template
+usr/lib/tessera/libtessera_app_template.so
+usr/lib/tessera/qml/TesseraApp/Template
+usr/share/applications/org.tessera.Template.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Template*.svg

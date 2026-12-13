@@ -1,0 +1,5 @@
+Explanation: Some of our packages have the same name as Ubuntu's (libcamera, iio-sensor-proxy).
+Explanation: Ours win even when Ubuntu has a higher version; below 1000 nothing is downgraded.
+Package: *
+Pin: release o=Vera
+Pin-Priority: 990

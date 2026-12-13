@@ -1,0 +1,17 @@
+# Installed as /usr/lib/systemd/system/tessera-usb-network.service by tessera-phone. Started by
+# udev (70-tessera.rules) when the kernel offers a USB device controller, and stopped when it
+# goes away (the port switched to host mode, for a USB stick): the gadget cannot outlive it.
+# dnsmasq serves this one interface itself, instead of a NetworkManager "shared" profile, which
+# would route the computer's internet traffic through the phone; NetworkManager leaves usb0 alone.
+[Unit]
+Description=USB network (172.16.42.1)
+BindsTo=sys-subsystem-udc-devices-gadget.device
+After=sys-subsystem-udc-devices-gadget.device sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/tessera/tessera-usb-network start
+ExecStopPost=-/usr/libexec/tessera/tessera-usb-network stop
+Restart=on-failure
+RestartSec=2

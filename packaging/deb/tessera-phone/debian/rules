@@ -1,0 +1,54 @@
+#!/usr/bin/make -f
+
+P = debian/tessera-phone
+UNITS = $(P)/usr/lib/systemd/system
+
+%:
+	dh $@
+
+# files/ has plain names; where each one goes (and why) is also in its first lines.
+override_dh_auto_install:
+	install -Dm644 files/session.conf $(P)/etc/tessera/session.conf
+	install -Dm644 files/boost.conf $(P)/etc/tessera/boost.conf
+	install -Dm644 files/nftables.conf $(P)/etc/tessera/nftables.conf
+	install -Dm644 files/networkmanager.conf $(P)/etc/NetworkManager/conf.d/50-tessera.conf
+	# The session: CPU share, touch boost, boost helper.
+	install -Dm755 files/tessera-session-boost $(P)/usr/libexec/tessera/tessera-session-boost
+	install -Dm644 files/vera-session.conf $(UNITS)/vera-session.service.d/50-tessera.conf
+	install -Dm644 files/user-slice.conf $(UNITS)/user.slice.d/50-tessera.conf
+	install -Dm644 files/tessera-boost.socket $(UNITS)/tessera-boost.socket
+	install -Dm644 files/tessera-boost.service $(UNITS)/tessera-boost.service
+	# Network.
+	install -Dm755 files/tessera-usb-network $(P)/usr/libexec/tessera/tessera-usb-network
+	install -Dm644 files/tessera-usb-network.service $(UNITS)/tessera-usb-network.service
+	install -Dm644 files/tessera-usb0.link $(P)/usr/lib/systemd/network/50-tessera-usb0.link
+	install -Dm644 files/nftables-service.conf $(UNITS)/nftables.service.d/50-tessera.conf
+	install -Dm644 files/modemmanager.conf $(UNITS)/ModemManager.service.d/50-tessera.conf
+	# Time.
+	install -Dm644 files/timesyncd.conf $(P)/usr/lib/systemd/timesyncd.conf.d/50-tessera.conf
+	install -Dm755 files/tessera-time-sync $(P)/usr/lib/NetworkManager/dispatcher.d/50-tessera-time-sync
+	install -Dm644 files/50-tessera-time.rules $(P)/usr/share/polkit-1/rules.d/50-tessera-time.rules
+	# Other system settings.
+	install -Dm644 files/70-tessera.rules $(P)/usr/lib/udev/rules.d/70-tessera.rules
+	install -Dm644 files/bluetooth.conf $(P)/usr/share/wireplumber/wireplumber.conf.d/50-tessera-bluetooth.conf
+	install -Dm644 files/journald.conf $(P)/usr/lib/systemd/journald.conf.d/50-tessera.conf
+	install -Dm644 files/logind.conf $(P)/usr/lib/systemd/logind.conf.d/50-tessera.conf
+	install -Dm644 files/sysctl.conf $(P)/usr/lib/sysctl.d/60-tessera.conf
+	install -Dm644 files/tmpfiles.conf $(P)/usr/lib/tmpfiles.d/50-tessera-tuning.conf
+	install -Dm644 files/zram.conf $(P)/usr/lib/systemd/zram-generator.conf.d/50-tessera.conf
+	install -Dm644 files/tessera.preset $(P)/usr/lib/systemd/system-preset/50-tessera.preset
+	# Boot splash.
+	install -Dm644 files/tessera.plymouth $(P)/usr/share/plymouth/themes/tessera/tessera.plymouth
+	install -Dm644 files/tessera.script $(P)/usr/share/plymouth/themes/tessera/tessera.script
+	install -Dm644 files/splash-wordmark.png $(P)/usr/share/plymouth/themes/tessera/wordmark.png
+	install -Dm644 files/plymouth-quit.conf $(UNITS)/plymouth-quit.service.d/50-tessera.conf
+	# The apt repository (prepare.sh copied the files from packaging/apt).
+	install -Dm644 apt/vera.sources debian/vera-archive-keyring/etc/apt/sources.list.d/vera.sources
+	install -Dm644 apt/vera.pref debian/vera-archive-keyring/etc/apt/preferences.d/vera.pref
+	install -Dm644 apt/vera-archive-keyring.asc \
+		debian/vera-archive-keyring/usr/share/keyrings/vera-archive-keyring.asc
+
+# An upgrade stops and starts nothing: the session and an SSH login over the USB network must
+# survive it. New settings apply at the next boot. postinst enables the units once.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --no-stop-on-upgrade

@@ -1,0 +1,5 @@
+usr/bin/tessera-app-messages
+usr/lib/tessera/libtessera_app_messages.so
+usr/lib/tessera/qml/TesseraApp/Messages
+usr/share/applications/org.tessera.Messages.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Messages*.svg

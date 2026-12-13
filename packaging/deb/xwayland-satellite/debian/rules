@@ -1,0 +1,20 @@
+#!/usr/bin/make -f
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+# The crates come from crates.io, exactly as pinned in Cargo.lock; the build itself is offline.
+override_dh_auto_build:
+	cargo fetch --locked
+	cargo build --release --frozen --offline
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -Dm755 target/release/xwayland-satellite debian/xwayland-satellite/usr/bin/xwayland-satellite
+	install -Dm644 xwayland-satellite.man debian/xwayland-satellite/usr/share/man/man1/xwayland-satellite.1
+
+override_dh_auto_clean:
+	rm -rf target debian/cargo-home

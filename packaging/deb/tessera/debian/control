@@ -1,0 +1,328 @@
+Source: tessera
+Section: x11
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13),
+ cmake,
+ ninja-build,
+ pkgconf,
+ g++,
+ libcamera-dev,
+ libkf6bluezqt-dev,
+ libkf6modemmanagerqt-dev,
+ libkf6networkmanagerqt-dev,
+ libopencv-dev,
+ libpam0g-dev,
+ libwayland-dev,
+ libxkbcommon-dev,
+ libzxing-dev,
+ qt6-base-dev,
+ qt6-declarative-dev,
+ qt6-multimedia-dev,
+ qt6-sensors-dev,
+ qt6-shadertools-dev,
+ qt6-svg-dev,
+ qt6-virtualkeyboard-dev,
+ qt6-wayland-dev,
+ qt6-webengine-dev,
+ wayland-protocols,
+ adwaita-icon-theme <!nocheck>,
+ bash <!nocheck>,
+ dbus <!nocheck>,
+ fonts-inter <!nocheck>,
+ fonts-noto-color-emoji <!nocheck>,
+ gstreamer1.0-plugins-base <!nocheck>,
+ gstreamer1.0-plugins-good <!nocheck>,
+ hunspell-en-us <!nocheck>,
+ libarchive-tools <!nocheck>,
+ libgl1-mesa-dri <!nocheck>,
+ libqt6sql6-sqlite <!nocheck>,
+ locales <!nocheck>,
+ python3 <!nocheck>,
+ qml6-module-qtcore <!nocheck>,
+ qml6-module-qtmultimedia <!nocheck>,
+ qml6-module-qtqml <!nocheck>,
+ qml6-module-qtqml-models <!nocheck>,
+ qml6-module-qtqml-workerscript <!nocheck>,
+ qml6-module-qtquick <!nocheck>,
+ qml6-module-qtquick-controls <!nocheck>,
+ qml6-module-qtquick-effects <!nocheck>,
+ qml6-module-qtquick-layouts <!nocheck>,
+ qml6-module-qtquick-shapes <!nocheck>,
+ qml6-module-qtquick-templates <!nocheck>,
+ qml6-module-qtquick-virtualkeyboard <!nocheck>,
+ qml6-module-qtquick-window <!nocheck>,
+ qml6-module-qtsensors <!nocheck>,
+ qml6-module-qttest <!nocheck>,
+ qml6-module-qtwayland-compositor <!nocheck>,
+ qt6-image-formats-plugins <!nocheck>,
+ qt6-qpa-plugins <!nocheck>,
+ qt6-svg-plugins <!nocheck>,
+ qt6-virtualkeyboard-plugin <!nocheck>,
+ qt6-wayland <!nocheck>,
+ squashfs-tools <!nocheck>,
+ util-linux <!nocheck>,
+ xauth <!nocheck>,
+ xvfb <!nocheck>
+Standards-Version: 4.7.2
+Homepage: https://example.invalid/tessera
+Rules-Requires-Root: no
+
+Package: tessera
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends},
+ adwaita-icon-theme,
+ dbus-daemon,
+ dbus-user-session,
+ feedbackd,
+ fonts-inter,
+ hunspell-en-us,
+ kbd,
+ libegl-mesa0,
+ libgbm1,
+ libgl1-mesa-dri,
+ libgles2,
+ libinput10,
+ libpam-modules,
+ libpam-runtime,
+ procps,
+ qml6-module-qtcore,
+ qml6-module-qtqml,
+ qml6-module-qtqml-workerscript,
+ qml6-module-qtquick,
+ qml6-module-qtquick-controls,
+ qml6-module-qtquick-effects,
+ qml6-module-qtquick-layouts,
+ qml6-module-qtquick-shapes,
+ qml6-module-qtquick-templates,
+ qml6-module-qtquick-window,
+ qml6-module-qtmultimedia,
+ qml6-module-qtquick-virtualkeyboard,
+ qml6-module-qtsensors,
+ qml6-module-qtwayland-compositor,
+ qt6-qpa-plugins,
+ qt6-svg-plugins,
+ qt6-virtualkeyboard-plugin,
+ qt6-wayland,
+ systemd,
+ xdg-utils,
+ xkb-data,
+ xwayland,
+ xwayland-satellite
+Description: Touch-first phone shell and Wayland compositor (Qt 6)
+ Vera's shell: home screen, lock screen, app switcher, control center and
+ the Wayland compositor that runs the apps, with the session service
+ (vera-session.service) and the boost helper. The D-Bus services the shell
+ talks to (NetworkManager, ModemManager, BlueZ, upower) come with the
+ tessera-phone package; without them the matching features report
+ "unavailable". The voice assistant loads its speech engine (sherpa-onnx,
+ espeak-ng and the models) at run time and only recommends it.
+
+Package: tessera-kit
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera (= ${binary:Version}),
+ adwaita-icon-theme,
+ fonts-inter,
+ fonts-noto-color-emoji,
+ hunspell-en-us,
+ qml6-module-qtcore, qml6-module-qtqml, qml6-module-qtqml-workerscript,
+ qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-effects,
+ qml6-module-qtquick-layouts, qml6-module-qtquick-shapes, qml6-module-qtquick-templates,
+ qml6-module-qtquick-window,
+ qt6-image-formats-plugins,
+ qt6-svg-plugins,
+ qt6-wayland,
+ shared-mime-info
+Description: The Vera touch UI toolkit (Tessera.Kit) shared by the apps
+ Tessera.Kit and tessera-apphost, the prewarmed host the shell turns into
+ the next app. Every tessera-app-* package needs it.
+
+Package: tessera-tools
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera (= ${binary:Version})
+Description: Vera screenshot and test tools
+ tessera-shot and tessera-testclient.
+
+Package: tessera-dev-apps
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version})
+Description: Vera developer apps (Kit Gallery, app template)
+ Nothing depends on this package.
+
+Package: tessera-face
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera (= ${binary:Version}),
+ libcamera-ipa
+Description: Vera face unlock engine (libcamera, OpenCV YuNet + SFace)
+ tessera-faced, its systemd user unit, D-Bus service and the two models
+ (OpenCV model zoo: YuNet is MIT, SFace is Apache-2.0).
+
+Package: tessera-appimage
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, squashfs-tools, xdg-utils
+Recommends: adwaita-icon-theme,
+ ca-certificates,
+ fontconfig,
+ fonts-dejavu-core,
+ gsettings-desktop-schemas,
+ hicolor-icon-theme,
+ libasound2-plugins,
+ libasound2t64,
+ libatspi2.0-0t64,
+ libcups2t64,
+ libdbus-1-3,
+ libdecor-0-0,
+ libegl-mesa0,
+ libegl1,
+ libgbm1,
+ libgdk-pixbuf2.0-bin,
+ libgl1,
+ libgl1-mesa-dri,
+ libgles2,
+ libglx-mesa0,
+ libgtk-3-0t64,
+ libnotify4,
+ libnspr4,
+ libnss3,
+ libpipewire-0.3-0t64,
+ libpulse0,
+ librsvg2-common,
+ libsecret-1-0,
+ libusb-1.0-0,
+ libvulkan1,
+ libwayland-client0,
+ libwayland-cursor0,
+ libwayland-egl1,
+ libx11-6,
+ libx11-xcb1,
+ libxcb-shm0,
+ libxcb-xfixes0,
+ libxcb1,
+ libxcomposite1,
+ libxcursor1,
+ libxdamage1,
+ libxext6,
+ libxfixes3,
+ libxi6,
+ libxinerama1,
+ libxkbcommon0,
+ libxrandr2,
+ libxrender1,
+ libxshmfence1,
+ libxss1,
+ libxtst6,
+ mesa-vulkan-drivers,
+ shared-mime-info
+Description: Install and run AppImages as Vera apps
+ tessera-appimage unpacks an AppImage, puts it on the Home Screen and runs
+ it. AppImages are programs built for ordinary Linux systems: they run on
+ this system's own libraries, so the packages they expect from the host
+ (GTK 3, Mesa, Wayland and X11 client libraries, sound, NSS for Electron) are
+ recommended. Electron apps sandbox themselves with unprivileged user
+ namespaces, which Vera's kernels allow (an unpacked AppImage has no setuid
+ helper).
+
+Package: tessera-app-browser
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ ca-certificates, qml6-module-qtwebengine, xdg-utils
+Description: Vera browser app
+ The browser app of Vera.
+
+Package: tessera-app-calculator
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version})
+Description: Vera calculator app
+ The calculator app of Vera.
+
+Package: tessera-app-calendar
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version})
+Description: Vera calendar app
+ The calendar app of Vera.
+
+Package: tessera-app-camera
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ gstreamer1.0-libcamera, gstreamer1.0-pipewire, gstreamer1.0-plugins-bad,
+ gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly,
+ gstreamer1.0-tools, libcamera-ipa, libcamera-tools, libgstreamer-plugins-base1.0-0,
+ libgstreamer1.0-0, libglib2.0-0t64, libspa-0.2-libcamera, pipewire,
+ qml6-module-qtmultimedia
+Description: Vera camera app
+ The camera app of Vera.
+
+Package: tessera-app-clock
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ feedbackd
+Description: Vera clock app
+ The clock app of Vera.
+
+Package: tessera-app-contacts
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version})
+Description: Vera contacts app
+ The contacts app of Vera.
+
+Package: tessera-app-files
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ libarchive-tools, xdg-utils
+Description: Vera files app
+ The files app of Vera.
+
+Package: tessera-app-messages
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ feedbackd, modemmanager
+Description: Vera messages app
+ The messages app of Vera.
+
+Package: tessera-app-notes
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version})
+Description: Vera notes app
+ The notes app of Vera.
+
+Package: tessera-app-phone
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ callaudiod, feedbackd, modemmanager
+Description: Vera phone app
+ The phone app of Vera.
+
+Package: tessera-app-photos
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version})
+Description: Vera photos app
+ The photos app of Vera.
+
+Package: tessera-app-reminders
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ feedbackd
+Description: Vera reminders app
+ The reminders app of Vera.
+
+Package: tessera-app-settings
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ bluez, lpac, network-manager, upower
+Description: Vera settings app
+ The settings app of Vera.
+
+Package: tessera-app-weather
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, tessera-kit (= ${binary:Version}),
+ ca-certificates
+Description: Vera weather app
+ The weather app of Vera.
+
+Package: tessera-app-bash
+Architecture: all
+Depends: ${misc:Depends}, bash, fonts-dejavu-core, foot
+Description: Vera Bash app (bash in the foot terminal)
+ Opens foot (app id org.tessera.Bash) with a bash login shell. It also hides
+ foot's own three launchers: tessera-session puts NoDisplay copies first in
+ XDG_DATA_DIRS. Removing this package brings foot's launchers back.

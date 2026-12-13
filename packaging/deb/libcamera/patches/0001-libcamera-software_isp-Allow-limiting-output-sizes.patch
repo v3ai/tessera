@@ -1,0 +1,108 @@
+Description: software ISP: allow limiting output sizes from the tuning file
+ An "options" block (min_output_width, min_output_height, max_output_width,
+ max_output_height) in a tuning file limits the sizes the software ISP offers,
+ so a device can force sizes its GPU/CPU copes with, without rebuilding.
+ Ported from the 0.8 patch by Robert Mader to 0.7.0 (IPA "soft_simple"); the
+ option names are spelled "height" here, as documented.
+Author: Robert Mader <robert.mader@collabora.com>
+Forwarded: not-needed
+
+--- a/include/libcamera/ipa/soft.mojom
++++ b/include/libcamera/ipa/soft.mojom
+@@ -18,7 +18,8 @@
+ 	     libcamera.SharedFD fdParams,
+ 	     libcamera.IPACameraSensorInfo sensorInfo,
+ 	     libcamera.ControlInfoMap sensorControls)
+-		=> (int32 ret, libcamera.ControlInfoMap ipaControls, bool ccmEnabled);
++		=> (int32 ret, libcamera.ControlInfoMap ipaControls, bool ccmEnabled,
++		    libcamera.SizeRange sizeLimits);
+ 	start() => (int32 ret);
+ 	stop();
+ 	configure(IPAConfigInfo configInfo)
+--- a/include/libcamera/internal/software_isp/software_isp.h
++++ b/include/libcamera/internal/software_isp/software_isp.h
+@@ -100,6 +100,7 @@
+ 	DebayerParams debayerParams_;
+ 	DmaBufAllocator dmaHeap_;
+ 	bool ccmEnabled_;
++	SizeRange outputSizeLimits_;
+ 
+ 	std::unique_ptr<ipa::soft::IPAProxySoft> ipa_;
+ 	std::deque<FrameBuffer *> queuedInputBuffers_;
+--- a/src/ipa/simple/soft_simple.cpp
++++ b/src/ipa/simple/soft_simple.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <chrono>
++#include <limits>
+ #include <stdint.h>
+ #include <sys/mman.h>
+ 
+@@ -57,7 +58,8 @@
+ 		 const IPACameraSensorInfo &sensorInfo,
+ 		 const ControlInfoMap &sensorControls,
+ 		 ControlInfoMap *ipaControls,
+-		 bool *ccmEnabled) override;
++		 bool *ccmEnabled,
++		 SizeRange *sizeLimits) override;
+ 	int configure(const IPAConfigInfo &configInfo) override;
+ 
+ 	int start() override;
+@@ -97,7 +99,8 @@
+ 			const IPACameraSensorInfo &sensorInfo,
+ 			const ControlInfoMap &sensorControls,
+ 			ControlInfoMap *ipaControls,
+-			bool *ccmEnabled)
++			bool *ccmEnabled,
++			SizeRange *sizeLimits)
+ {
+ 	camHelper_ = CameraSensorHelperFactoryBase::create(settings.sensorModel);
+ 	if (!camHelper_) {
+@@ -137,6 +140,22 @@
+ 
+ 	*ccmEnabled = context_.ccmEnabled;
+ 
++	sizeLimits->min = Size(0, 0);
++	sizeLimits->max = Size(std::numeric_limits<uint32_t>::max(),
++			       std::numeric_limits<uint32_t>::max());
++	if (data->contains("options")) {
++		const YamlObject &options = (*data)["options"];
++
++		if (options.contains("min_output_width"))
++			sizeLimits->min.width = options["min_output_width"].get<uint32_t>(0);
++		if (options.contains("min_output_height"))
++			sizeLimits->min.height = options["min_output_height"].get<uint32_t>(0);
++		if (options.contains("max_output_width"))
++			sizeLimits->max.width = options["max_output_width"].get<uint32_t>(0);
++		if (options.contains("max_output_height"))
++			sizeLimits->max.height = options["max_output_height"].get<uint32_t>(0);
++	}
++
+ 	params_ = nullptr;
+ 	stats_ = nullptr;
+ 
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -152,7 +152,8 @@
+ 			 sensorInfo,
+ 			 sensor->controls(),
+ 			 ipaControls,
+-			 &ccmEnabled_);
++			 &ccmEnabled_,
++			 &outputSizeLimits_);
+ 	if (ret) {
+ 		LOG(SoftwareIsp, Error) << "IPA init failed";
+ 		debayer_.reset();
+@@ -232,7 +233,10 @@
+ {
+ 	ASSERT(debayer_);
+ 
+-	return debayer_->sizes(inputFormat, inputSize);
++	SizeRange sizes = debayer_->sizes(inputFormat, inputSize);
++	sizes.min = sizes.min.expandTo(outputSizeLimits_.min).alignUpTo(sizes.hStep, sizes.vStep);
++	sizes.max = sizes.max.boundTo(outputSizeLimits_.max).alignDownTo(sizes.hStep, sizes.vStep);
++	return sizes;
+ }
+ 
+ /**

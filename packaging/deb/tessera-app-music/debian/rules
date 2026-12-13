@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+override_dh_auto_build:
+
+override_dh_auto_install:
+	python3 -I debian/install-appimage.py tessera-app-music-1.4.23-aarch64.AppImage \
+		$(CURDIR)/debian/tessera-app-music Music
+	test -x debian/tessera-app-music/usr/lib/tessera/appimages/io.github.v3ai.music/app/AppRun
+	test -f debian/tessera-app-music/usr/share/applications/io.github.v3ai.music.desktop
+
+# A prebuilt program with its own libraries (libmpv and what it needs): nothing to strip,
+# scan for dependencies or turn into shared library metadata. It only runs in tessera-appimage.
+override_dh_strip override_dh_shlibdeps override_dh_makeshlibs override_dh_dwz:

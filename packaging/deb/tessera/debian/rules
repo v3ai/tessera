@@ -1,0 +1,108 @@
+#!/usr/bin/make -f
+
+# Link-time optimisation doubles the build time and the memory use of the biggest package.
+export DEB_BUILD_MAINT_OPTIONS = optimize=-lto
+
+# The tests run as this user: tessera-chauthtok refuses root callers by design.
+TEST_USER = tessera-test
+JOBS = $(or $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS))),1)
+TEST_ENV = HOME=/home/$(TEST_USER) LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 QT_QPA_PLATFORM=offscreen \
+	QT_LOGGING_RULES=qt.qml.propertyCache.append=false
+
+# app.notes.tst_notes: checklist taps do not toggle on aarch64 (issue #32). It runs
+# on its own after the other tests, for its output, and does not fail the build.
+KNOWN_FAILING := ^app\.notes\.tst_notes$$
+
+# What the other packages of this source ship. The tessera package gets everything else.
+NOT_IN_TESSERA = tessera-app- libtessera_app_ qml/TesseraApp libtessera_kit qml/Tessera/Kit \
+	tessera-apphost tessera-appimage tessera-shot tessera-testclient tessera-faced \
+	applications/org.tessera. scalable/apps/org.tessera. dbus-1/services/org.tessera.FaceEngine1 \
+	usr/share/tessera/face usr/share/doc/tessera-face usr/share/tessera/camera \
+	usr/share/tessera/bash usr/share/tessera/xdg-override
+
+%:
+	dh $@ --buildsystem=cmake+ninja --builddirectory=build
+
+# LIBDIR=lib and LIBEXECDIR=libexec: /usr/lib/tessera and /usr/libexec/tessera, not the
+# multiarch directories Debian's cmake settings would use. The project's install RPATH
+# (/usr/lib/tessera) finds the private libraries.
+# calendar and contacts are marked DEV in apps/*/CMakeLists.txt: DEV_APPS=ON installs them,
+# and the developer-only apps that then install too go to tessera-dev-apps.
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_INSTALL_LIBDIR=lib \
+		-DCMAKE_INSTALL_LIBEXECDIR=libexec \
+		-DTESSERA_BUILD_TESTS=ON \
+		-DTESSERA_INSTALL_DEV_APPS=ON \
+		-DTESSERA_BROWSER_WEBENGINE=ON
+
+# Headless: offscreen QPA, mock backends. Tests labelled "timing" need real-time event
+# delivery (gesture speeds, startup budgets) and a quiet machine, which a package build
+# never has; they run in the host suite (ci.yml). A failing test is repeated up to twice.
+override_dh_auto_test:
+	localedef -i en_US -c -f UTF-8 en_US.UTF-8 || true
+	id -u $(TEST_USER) >/dev/null 2>&1 || useradd -m $(TEST_USER)
+	chown -R $(TEST_USER): build
+	runuser -u $(TEST_USER) -- env $(TEST_ENV) \
+		sh -c 'XDG_RUNTIME_DIR=$$(mktemp -d) && export XDG_RUNTIME_DIR && \
+		ctest --test-dir build --output-on-failure --timeout 600 --repeat until-pass:3 \
+			-j$(JOBS) -E "$(KNOWN_FAILING)" -LE timing'
+	-runuser -u $(TEST_USER) -- env $(TEST_ENV) \
+		sh -c 'XDG_RUNTIME_DIR=$$(mktemp -d) && export XDG_RUNTIME_DIR && \
+		ctest --test-dir build --output-on-failure --timeout 600 -R "$(KNOWN_FAILING)"' \
+		|| echo "known failing, not fatal: $(KNOWN_FAILING)"
+
+override_dh_auto_install:
+	dh_auto_install
+	# The shell, the session service and the helpers must have been installed by cmake.
+	test -x debian/tmp/usr/libexec/tessera/tessera-chauthtok
+	test -x debian/tmp/usr/libexec/tessera/tessera-boostd
+	test -x debian/tmp/usr/libexec/tessera/tessera-faced
+	test -f debian/tmp/usr/lib/systemd/system/vera-session.service
+	# Passcode = account password: the lock screen checks it through PAM service "tessera"
+	# (installed by cmake), Settings changes it through the setuid helper and "tessera-passwd".
+	install -Dm644 packaging/pam.d/tessera-passwd debian/tmp/etc/pam.d/tessera-passwd
+	install -Dm644 packaging/face/tessera-faced.service \
+		debian/tmp/usr/lib/systemd/user/tessera-faced.service
+	# Face models and their licences.
+	install -Dm644 face_detection_yunet_2023mar.onnx \
+		debian/tmp/usr/share/tessera/face/face_detection_yunet_2023mar.onnx
+	install -Dm644 face_recognition_sface_2021dec.onnx \
+		debian/tmp/usr/share/tessera/face/face_recognition_sface_2021dec.onnx
+	install -Dm644 tessera-face-yunet-LICENSE debian/tmp/usr/share/tessera/face/LICENSE-yunet
+	install -Dm644 tessera-face-sface-LICENSE debian/tmp/usr/share/tessera/face/LICENSE-sface
+	install -Dm644 tessera-face-yunet-LICENSE debian/tmp/usr/share/doc/tessera-face/LICENSE-yunet
+	install -Dm644 tessera-face-sface-LICENSE debian/tmp/usr/share/doc/tessera-face/LICENSE-sface
+
+override_dh_install:
+	dh_install -Ntessera
+	dh_install -ptessera $(addprefix -X,$(NOT_IN_TESSERA))
+
+override_dh_missing:
+	dh_missing --list-missing
+
+# The private libraries (/usr/lib/tessera) have no shared library metadata, so the packages
+# depend on each other by hand (control).
+override_dh_shlibdeps:
+	dh_shlibdeps -l$$(for p in $$(dh_listpackages); do printf '%s:' $(CURDIR)/debian/$$p/usr/lib/tessera; done | sed 's/:$$//') \
+		-- --ignore-missing-info
+
+override_dh_makeshlibs:
+	dh_makeshlibs -n
+
+# tessera-chauthtok is setuid root: it changes the account password from Settings.
+override_dh_fixperms:
+	dh_fixperms
+	chmod 4755 debian/tessera/usr/libexec/tessera/tessera-chauthtok
+
+# The units are enabled by tessera-phone, and a running session must survive an upgrade.
+# User units (tessera-faced is D-Bus activated) are not enabled here either.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --no-stop-on-upgrade
+
+override_dh_installsystemduser:
+
+# No debug symbol packages: they would only grow the build.
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym

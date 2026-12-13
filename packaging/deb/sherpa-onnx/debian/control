@@ -1,0 +1,25 @@
+Source: sherpa-onnx
+Section: sound
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13), cmake, g++, libonnxruntime-dev, python3
+Standards-Version: 4.7.2
+Homepage: https://github.com/k2-fsa/sherpa-onnx
+Rules-Requires-Root: no
+
+Package: sherpa-onnx
+Architecture: arm64 amd64
+Multi-Arch: same
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Offline speech recognition, keyword spotting and text to speech
+ Streaming speech recognition, keyword spotting and speech synthesis on
+ onnxruntime. This package has the shared libraries; Vera's voice assistant
+ loads the C API (libsherpa-onnx-c-api.so.2) at run time.
+
+Package: sherpa-onnx-dev
+Section: libdevel
+Architecture: arm64 amd64
+Multi-Arch: same
+Depends: sherpa-onnx (= ${binary:Version}), ${misc:Depends}
+Description: Offline speech recognition (C API headers)
+ Headers and the development symlink of the sherpa-onnx C API.

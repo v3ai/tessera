@@ -1,0 +1,39 @@
+Description: camera sensor helpers: add the Sony IMX576 and IMX582
+ Black level is the Sony pedestal of 64 at 10 bits; analogue gain code is
+ limited to [0, 978] with gain = 1024 / (1024 - code), i.e. x1 to x22.26.
+ Without a helper the software ISP uses a linear gain model and a black level
+ estimated from the histogram, so the picture starts dark and settles slowly.
+Forwarded: no
+
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -642,6 +642,29 @@
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx477", CameraSensorHelperImx477)
+ 
++class CameraSensorHelperImx576 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx576()
++	{
++		/* Sony pedestal of 64 at 10bits, not changed by the driver. */
++		blackLevel_ = 4096;
++		/*
++		 * ANALOG_GAIN_CODE_GLOBAL (0x0204) uses the usual Sony mapping
++		 * gain = 1024 / (1024 - code); the driver limits the code to
++		 * [0, 978], i.e. x1 to x22.26.
++		 */
++		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx576", CameraSensorHelperImx576)
++
++/* Same pedestal and analogue gain mapping as the IMX576. */
++class CameraSensorHelperImx582 : public CameraSensorHelperImx576
++{
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx582", CameraSensorHelperImx582)
++
+ class CameraSensorHelperImx708 : public CameraSensorHelper
+ {
+ public:

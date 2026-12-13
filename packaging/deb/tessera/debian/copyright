@@ -1,0 +1,19 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: tessera
+Source: https://example.invalid/tessera
+
+Files: *
+Copyright: Tessera developers
+License: GPL-3.0-or-later
+ On Debian and Ubuntu systems the full text is in
+ /usr/share/common-licenses/GPL-3.
+
+Files: usr/share/tessera/face/face_detection_yunet_2023mar.onnx
+Copyright: OpenCV model zoo contributors
+License: MIT
+ The licence text is shipped as LICENSE-yunet in the tessera-face package.
+
+Files: usr/share/tessera/face/face_recognition_sface_2021dec.onnx
+Copyright: OpenCV model zoo contributors
+License: Apache-2.0
+ The licence text is shipped as LICENSE-sface in the tessera-face package.

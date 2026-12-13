@@ -1,0 +1,6 @@
+usr/bin/tessera-app-camera
+usr/lib/tessera/libtessera_app_camera.so
+usr/lib/tessera/qml/TesseraApp/Camera
+usr/share/applications/org.tessera.Camera.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Camera*.svg
+usr/share/tessera/camera

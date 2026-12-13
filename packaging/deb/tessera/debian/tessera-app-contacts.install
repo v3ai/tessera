@@ -1,0 +1,5 @@
+usr/bin/tessera-app-contacts
+usr/lib/tessera/libtessera_app_contacts.so
+usr/lib/tessera/qml/TesseraApp/Contacts
+usr/share/applications/org.tessera.Contacts.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Contacts*.svg

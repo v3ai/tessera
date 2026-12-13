@@ -1,0 +1,17 @@
+Source: xwayland-satellite
+Section: x11
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13), cargo, rustc (>= 1.85), pkgconf, clang, libclang-dev,
+ libxcb1-dev, libxcb-composite0-dev, libxcb-randr0-dev, libxcb-res0-dev, libxcb-cursor-dev
+Standards-Version: 4.7.2
+Homepage: https://github.com/Supreeeme/xwayland-satellite
+Rules-Requires-Root: no
+
+Package: xwayland-satellite
+Architecture: any
+Depends: xwayland, ${shlibs:Depends}, ${misc:Depends}
+Description: Xwayland manager for Wayland compositors
+ Rootless Xwayland for compositors that implement xdg_wm_base and viewporter:
+ X11 windows appear as ordinary Wayland toplevels. Vera's shell starts it on
+ demand.

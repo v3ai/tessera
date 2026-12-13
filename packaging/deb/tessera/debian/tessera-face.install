@@ -1,0 +1,5 @@
+usr/libexec/tessera/tessera-faced
+usr/share/dbus-1/services/org.tessera.FaceEngine1.service
+usr/lib/systemd/user/tessera-faced.service
+usr/share/tessera/face
+usr/share/doc/tessera-face

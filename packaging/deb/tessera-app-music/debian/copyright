@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: music
+Source: https://github.com/v3ai/music
+
+Files: *
+Copyright: the music authors and the authors of the libraries bundled in the AppImage
+License: custom
+ A prebuilt program: see the licence files inside
+ /usr/lib/tessera/appimages/io.github.v3ai.music/app and the project page.

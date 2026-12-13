@@ -1,0 +1,9 @@
+# Installed as /usr/lib/systemd/network/50-tessera-usb0.link by tessera-phone (read by udev, also
+# without systemd-networkd). The phone's side of the USB network is called usb0: the firewall,
+# NetworkManager's settings and tessera-usb-network know it by that name. Its address comes from
+# tessera-usb-network, so no MACAddressPolicy.
+[Match]
+Type=gadget
+
+[Link]
+Name=usb0

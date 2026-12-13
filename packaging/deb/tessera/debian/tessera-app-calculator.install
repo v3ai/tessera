@@ -1,0 +1,5 @@
+usr/bin/tessera-app-calculator
+usr/lib/tessera/libtessera_app_calculator.so
+usr/lib/tessera/qml/TesseraApp/Calculator
+usr/share/applications/org.tessera.Calculator.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Calculator*.svg

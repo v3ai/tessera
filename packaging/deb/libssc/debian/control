@@ -1,0 +1,33 @@
+Source: libssc
+Section: libs
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13), meson (>= 1.4.0), pkgconf, libglib2.0-dev, libqmi-glib-dev (>= 1.33.4),
+ libprotobuf-c-dev, protobuf-c-compiler, protobuf-compiler, python3-dev
+Standards-Version: 4.7.2
+Homepage: https://codeberg.org/DylanVanAssche/libssc
+Rules-Requires-Root: no
+
+Package: libssc2
+Section: libs
+Architecture: any
+Multi-Arch: same
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Library to expose Qualcomm Sensor Core sensors
+ Talks to the sensor hub of Qualcomm SoCs (accelerometer, light, proximity,
+ compass, gyroscope) over QMI/QRTR. iio-sensor-proxy uses it.
+
+Package: libssc-dev
+Section: libdevel
+Architecture: any
+Multi-Arch: same
+Depends: libssc2 (= ${binary:Version}), libglib2.0-dev, libprotobuf-c-dev, libqmi-glib-dev, ${misc:Depends}
+Description: Library to expose Qualcomm Sensor Core sensors (development files)
+ Headers and pkg-config file of libssc.
+
+Package: libssc-tools
+Section: utils
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Command line tool for Qualcomm Sensor Core sensors
+ ssccli reads the sensors libssc exposes.

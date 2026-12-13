@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ]; then
+	update-alternatives --remove default.plymouth \
+		/usr/share/plymouth/themes/tessera/tessera.plymouth
+	systemctl disable vera-session.service tessera-boost.socket || true
+fi
+
+#DEBHELPER#

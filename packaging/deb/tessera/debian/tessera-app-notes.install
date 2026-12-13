@@ -1,0 +1,5 @@
+usr/bin/tessera-app-notes
+usr/lib/tessera/libtessera_app_notes.so
+usr/lib/tessera/qml/TesseraApp/Notes
+usr/share/applications/org.tessera.Notes.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Notes*.svg

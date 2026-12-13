@@ -1,0 +1,18 @@
+Source: lpac
+Section: utils
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13), cmake, pkgconf, libcurl4-openssl-dev, libmbim-glib-dev,
+ libqmi-glib-dev, libqrtr-glib-dev, libpcsclite-dev
+Standards-Version: 4.7.2
+Homepage: https://github.com/estkme-group/lpac
+Rules-Requires-Root: no
+
+Package: lpac
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: pcscd
+Description: C-based eUICC local profile assistant
+ Manages the eSIM profiles of an eUICC chip: list, download, enable, delete.
+ The chip is reached through the APDU driver in LPAC_APDU: qmi_qrtr (modems
+ on QRTR, no privileges needed), qmi, mbim, at or pcsc; downloads use curl.

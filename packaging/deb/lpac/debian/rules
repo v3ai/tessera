@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+%:
+	dh $@
+
+# lpac builds its libraries static and has no tests.
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DLPAC_WITH_APDU_AT=ON \
+		-DLPAC_WITH_APDU_MBIM=ON \
+		-DLPAC_WITH_APDU_PCSC=ON \
+		-DLPAC_WITH_APDU_QMI=ON \
+		-DLPAC_WITH_APDU_QMI_QRTR=ON
+
+override_dh_auto_test:

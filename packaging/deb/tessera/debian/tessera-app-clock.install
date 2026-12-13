@@ -1,0 +1,5 @@
+usr/bin/tessera-app-clock
+usr/lib/tessera/libtessera_app_clock.so
+usr/lib/tessera/qml/TesseraApp/Clock
+usr/share/applications/org.tessera.Clock.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Clock*.svg

@@ -1,0 +1,37 @@
+Description: camera sensor properties: add the Sony IMX576 and IMX582
+ Pixel size 0.8um and the sensor delays (exposure and gain two frames, blanking
+ three) of the other CCS-style Sony sensors: their drivers write exposure,
+ gain and frame length inside one grouped parameter hold. Without an entry
+ libcamera falls back to delays of 2 and 1 frames and the AGC can oscillate.
+ The drivers expose no test pattern control.
+Forwarded: no
+
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -309,6 +309,26 @@
+ 				.hblankDelay = 3
+ 			},
+ 		} },
++		{ "imx576", {
++			.unitCellSize = { 800, 800 },
++			.testPatternModes = {},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 3,
++				.hblankDelay = 3
++			},
++		} },
++		{ "imx582", {
++			.unitCellSize = { 800, 800 },
++			.testPatternModes = {},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 3,
++				.hblankDelay = 3
++			},
++		} },
+ 		{ "imx708", {
+ 			.unitCellSize = { 1400, 1400 },
+ 			.testPatternModes = {

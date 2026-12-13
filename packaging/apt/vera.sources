@@ -1,0 +1,7 @@
+# Updates of Vera itself: the shell, its apps, the kernel and the phone's settings.
+Types: deb
+URIs: https://v3ai.github.io/tessera/apt
+Suites: resolute
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/vera-archive-keyring.asc

@@ -1,0 +1,4 @@
+models/asr-zipformer-en usr/share/tessera/voice
+models/tts-piper-en usr/share/tessera/voice
+LICENSE-models.txt usr/share/tessera/voice
+LICENSE-models.txt usr/share/doc/tessera-voice-models

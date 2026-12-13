@@ -1,0 +1,7 @@
+usr/bin/tessera-app-bash
+usr/share/applications/org.tessera.Bash.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Bash.svg
+usr/share/icons/hicolor/scalable/apps/org.tessera.Bash-dark.svg
+usr/share/icons/hicolor/scalable/apps/org.tessera.Bash-tinted.svg
+usr/share/tessera/bash
+usr/share/tessera/xdg-override

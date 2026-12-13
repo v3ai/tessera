@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: libssc
+Source: https://codeberg.org/DylanVanAssche/libssc
+
+Files: *
+Copyright: 2022-2026 Dylan Van Assche
+License: GPL-3+
+ On Debian and Ubuntu systems the full text of the GNU General Public License
+ version 3 is in /usr/share/common-licenses/GPL-3.

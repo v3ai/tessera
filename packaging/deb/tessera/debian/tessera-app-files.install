@@ -1,0 +1,5 @@
+usr/bin/tessera-app-files
+usr/lib/tessera/libtessera_app_files.so
+usr/lib/tessera/qml/TesseraApp/Files
+usr/share/applications/org.tessera.Files.desktop
+usr/share/icons/hicolor/scalable/apps/org.tessera.Files*.svg

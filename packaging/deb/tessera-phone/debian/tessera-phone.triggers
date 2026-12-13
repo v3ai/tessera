@@ -1,0 +1,2 @@
+# The boot splash theme is in the initramfs.
+activate-noawait update-initramfs
