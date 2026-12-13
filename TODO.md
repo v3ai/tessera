@@ -2,7 +2,29 @@
 
 Open items with their current status, so work can pick up where it stopped. Move an item to
 **Done** with the commit or release that finished it; drop it from Done after the next release.
-Last updated 2026-12-12.
+Last updated 2026-12-13.
+
+## In progress
+
+- [ ] **Ubuntu base: apt, our own kernel, no postmarketOS** (decided 2026-12-13; design in
+  `docs/OS-BASE.md`). On main: kernel, Fairphone 4 firmware and device package, all .debs, image
+  builder, apt repository scripts, CI; `packaging/pmos`, apk and pmbootstrap are gone.
+  - Next: (1) green builds of the stages in `images.yml` (`only=kernel`, `parts`, `tessera`, then
+    all); (2) the repository's signing key (`docs/RELEASING.md`, one-time setup): stage `tessera`
+    and images need its public half in `packaging/apt/`; (3) flash the image on the Fairphone 4;
+    (4) only then a release.
+  - The website is held back (`pages.yml` runs by hand only): it already describes the Ubuntu
+    images. Put the push trigger back after the first release on the new base.
+  - Phones running the old images cannot upgrade, they must be flashed again (data is erased).
+  - Only the Fairphone 4 has an image. Others need a kernel per SoC family
+    (`packaging/kernel/<soc>`) and a device package; Snapdragon 845 (OnePlus 6/6T, SHIFT6mq, Poco
+    F1) would bring several phones at once.
+  - Lost for now: the quad-Bayer patch of libcamera 0.8 (Ubuntu has 0.7).
+  - Known limits of this Fairphone 4 kernel, from reading its device tree: no call audio, no
+    microphone or earpiece, no hardware video decoding.
+  - To decide: the images carry Fairphone's proprietary firmware from FairBlobs, which states no
+    licence (the old images had it too). It is left out of the apt repository.
+  - Updates that change only the initramfs do not rewrite the boot partition; kernel updates do.
 
 ## Waiting on information from the phone
 
@@ -65,12 +87,11 @@ Last updated 2026-12-12.
 
 ## To check on the phone
 
-- [ ] **Music (v3ai/music)**: starts (GTK/Flutter in the Debian runtime), plays, keeps playing with
+- [ ] **Music (v3ai/music)**: starts (runs on the host libraries on the Ubuntu base), plays, keeps playing with
   the screen off, shows on the lock screen and in Control Center (its own MPRIS), "play music" by
-  voice opens it. Test image: the `image-fairphone-fp4` artifact of images run 48423604001
-  (branch `apps/music-appimage`), or `sudo apk upgrade` after the next release.
+  voice opens it. Needs the first Ubuntu image.
   - Follow-ups: v3ai/music has no LICENSE file (the package says `license="custom"`); bump
-    `pkgver` + sha512 in `packaging/pmos/tessera-app-music/APKBUILD` for each music release
+    `version` + sha512 in `packaging/deb/tessera-app-music/sources` for each music release
     (could be automated); songs in `~/Music` have no player any more.
 
 - [ ] **eSIM on a real phone** (Settings > Mobile Data > eSIM, built and tested against a fake `lpac` only):
@@ -85,20 +106,12 @@ Last updated 2026-12-12.
 
 ## Bugs
 
-- [ ] **Images that do not build** (failed for 0.7.3 and 0.7.5, not caused by those releases):
-  - Pixel 3a XL (`google-bonito`): "Selected kernel (stable) is not valid for device
-    google-bonito"; needs a `packaging/pmos/images/google-bonito.env` with the right `KERNEL`.
-  - Librem 5 (`purism-librem5`): apk install into the rootfs fails with exit 5 (a package or
-    dependency conflict); the detailed pmbootstrap log is not uploaded. Upload
-    `work/log.txt` on failure, then look.
-  - Poco F1 (`xiaomi-beryllium`): 0.7.5 died on a pmaports download 502 (twice); the 0.7.3
-    failure was never looked at. Re-run it once on its own.
 - [ ] **Qt 6.12.1 JIT**: Vera runs JavaScript in the interpreter on Qt 6.12.1 only
   (`modules/core/src/qtquirks.h`; the shell, Kit app host, tessera-qmltest, tessera-shot).
   That release's V4 JIT miscompiles hot JS functions (lock screen swipe, OSD toast text and
   wallpaper tilt broke; all pass with `QV4_FORCE_INTERPRETER=1`; likely qtdeclarative
-  5f22a7236a). Follow-ups: report upstream with a small reproducer; drop the rule once
-  postmarketOS ships a fixed Qt; check on the phone that the interpreter costs nothing visible.
+  5f22a7236a). Follow-ups: report upstream with a small reproducer; the
+  Ubuntu base has Qt 6.10, so the rule does not apply there.
 
 ## Features and polish
 
@@ -125,11 +138,9 @@ Last updated 2026-12-12.
   5. Later: landscape keyboard height, Control Center / Notification Center in landscape, cross-fade.
   Tests: tst_edgetoedge, tst_surfacetouch, tst_edgeswipearea, tst_shell with `orientation = 90`.
 - [ ] **SSH in Settings, over Wi-Fi, with its own random password** (planned, not started).
-  - Today: sshd (openssh-server-pam) is on in every image; the pmOS firewall
-    (`/etc/nftables.d/50_ssh.nft`) probably already accepts port 22 on Wi-Fi as well as USB
-    (to confirm on the phone: `nft list ruleset`), so `ssh user@<phone's Wi-Fi address>` may
-    already work; the password is the account password = lock-screen passcode (147147 until
-    setup changes it).
+  - Today: SSH is on in every image and reachable over USB only (nftables rules of
+    `packaging/deb/tessera-phone`); the password is the account password = lock-screen passcode
+    (147147 until setup changes it).
   - Plan: a separate password, generated on the phone at first boot (never in the image: every
     download would share it), 16 characters `xxxx-xxxx-xxxx-xxxx`, root-only in
     `/var/lib/tessera/ssh/password`; sshd's PAM stack (`/etc/pam.d/sshd`) checks it with
@@ -142,14 +153,6 @@ Last updated 2026-12-12.
     change.
   - Decision needed: after this, the passcode no longer logs in over SSH (only the generated
     password or a key); phones that upgrade get a password generated and a notification.
-- [ ] **apt instead of apk** (question, not planned). apk is postmarketOS's (Alpine's) package
-  manager and the system is built from apk packages against musl; apt and Debian packages
-  need a Debian-based system (glibc). Options: (a) keep postmarketOS and add apt for extra apps
-  through the Debian runtime Vera already ships for AppImages (a distrobox-like "Debian apps"
-  container: `apt install` inside, apps appear on the Home Screen); (b) port Vera to a Debian
-  base (Mobian / Droidian for the FP4): .deb packaging, image builds with debos, kernel and
-  firmware from that project, every device re-validated: a large project. (a) is the realistic one.
-
 - [ ] **Power-off slider closer to iOS** (`modules/power/qml/PowerSlider.qml`, `PowerSheet.qml`):
   the look and feel of "slide to power off": knob, track, label shimmer, how the rest of the
   sheet fades as the knob moves, the commit. Compare side by side with the reference and list
