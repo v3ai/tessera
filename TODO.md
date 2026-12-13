@@ -9,10 +9,12 @@ Last updated 2026-12-13.
 - [ ] **Ubuntu base: apt, our own kernel, no postmarketOS** (decided 2026-12-13; design in
   `docs/OS-BASE.md`). On main: kernel, Fairphone 4 firmware and device package, all .debs, image
   builder, apt repository scripts, CI; `packaging/pmos`, apk and pmbootstrap are gone.
-  - Next: (1) green builds of the stages in `images.yml` (`only=kernel`, `parts`, `tessera`, then
-    all); (2) flash the image on the Fairphone 4 (the test phone may be erased); (3) only then a
-    release.
-  - The website is held back (`pages.yml` runs by hand only): it already describes the Ubuntu
+  - **First image built 2026-12-13** (`images.yml` run 49150301982, commit 4390412; artifact
+    `image-fairphone-fp4`, kept until 2026-12-27). Compared with the 0.7.5 boot image, which starts
+    on a real phone: same header, addresses, page size and device tree.
+  - Next: (1) flash it on the Fairphone 4 (the test phone may be erased) and note here what works;
+    (2) SSH with its own password (below); (3) only then a release.
+  - The website is deployed by hand (`pages.yml`) and describes the newest release, not the Ubuntu
     images. Put the push trigger back after the first release on the new base.
   - Phones running the old images cannot upgrade, they must be flashed again (data is erased).
   - Only the Fairphone 4 has an image. Others need a kernel per SoC family
