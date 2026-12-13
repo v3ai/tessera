@@ -42,11 +42,8 @@ override_dh_auto_install:
 	install -Dm644 files/tessera.script $(P)/usr/share/plymouth/themes/tessera/tessera.script
 	install -Dm644 files/splash-wordmark.png $(P)/usr/share/plymouth/themes/tessera/wordmark.png
 	install -Dm644 files/plymouth-quit.conf $(UNITS)/plymouth-quit.service.d/50-tessera.conf
-	# The apt repository (prepare.sh copied the files from packaging/apt).
-	install -Dm644 apt/vera.sources debian/vera-archive-keyring/etc/apt/sources.list.d/vera.sources
-	install -Dm644 apt/vera.pref debian/vera-archive-keyring/etc/apt/preferences.d/vera.pref
-	install -Dm644 apt/vera-archive-keyring.asc \
-		debian/vera-archive-keyring/usr/share/keyrings/vera-archive-keyring.asc
+	# apt: Ubuntu's updates must not replace our builds of its packages.
+	install -Dm644 files/apt-preferences $(P)/etc/apt/preferences.d/tessera-phone.pref
 
 # An upgrade stops and starts nothing: the session and an SSH login over the USB network must
 # survive it. New settings apply at the next boot. postinst enables the units once.

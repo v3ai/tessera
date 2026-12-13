@@ -10,9 +10,8 @@ Last updated 2026-12-13.
   `docs/OS-BASE.md`). On main: kernel, Fairphone 4 firmware and device package, all .debs, image
   builder, apt repository scripts, CI; `packaging/pmos`, apk and pmbootstrap are gone.
   - Next: (1) green builds of the stages in `images.yml` (`only=kernel`, `parts`, `tessera`, then
-    all); (2) the repository's signing key (`docs/RELEASING.md`, one-time setup): stage `tessera`
-    and images need its public half in `packaging/apt/`; (3) flash the image on the Fairphone 4;
-    (4) only then a release.
+    all); (2) flash the image on the Fairphone 4 (the test phone may be erased); (3) only then a
+    release.
   - The website is held back (`pages.yml` runs by hand only): it already describes the Ubuntu
     images. Put the push trigger back after the first release on the new base.
   - Phones running the old images cannot upgrade, they must be flashed again (data is erased).
@@ -22,9 +21,20 @@ Last updated 2026-12-13.
   - Lost for now: the quad-Bayer patch of libcamera 0.8 (Ubuntu has 0.7).
   - Known limits of this Fairphone 4 kernel, from reading its device tree: no call audio, no
     microphone or earpiece, no hardware video decoding.
-  - To decide: the images carry Fairphone's proprietary firmware from FairBlobs, which states no
-    licence (the old images had it too). It is left out of the apt repository.
+  - Decided 2026-12-13: the images keep Fairphone's proprietary firmware (from FairBlobs, which
+    states no licence). It stays out of any apt repository.
   - Updates that change only the initramfs do not rewrite the boot partition; kernel updates do.
+
+- [ ] **Updates without reflashing: signing key and Vera's apt repository** (on hold by decision,
+  2026-12-13: until then a new Vera means flashing, which erases the phone). The scripts and the
+  workflow job exist and were tried with a throwaway key only. To turn it on:
+  1. `packaging/apt/gen-key.sh`; private half into the secret `VERA_APT_KEY` and an offline backup,
+     public half committed as `packaging/apt/vera-archive-keyring.asc` (`docs/RELEASING.md`).
+  2. Bring the package `vera-archive-keyring` back (key, `vera.sources`, `vera.pref`): it was in
+     `packaging/deb/tessera-phone` until the commit "packaging: hold the Vera apt repository"; add it to
+     `tessera-phone`'s Depends and to the checks of `build-image.sh`.
+  3. `images.yml`, job `repo`: also on tags. Texts: RELEASING, INSTALL*, OS-BASE, site/index.html.
+  4. Phones flashed before that need the key installed by hand, or one more flash.
 
 ## Waiting on information from the phone
 
@@ -137,7 +147,7 @@ Last updated 2026-12-13.
   4. Kit: `AppWindow.supportedOrientations`; Photos and Browser first; Camera stays portrait.
   5. Later: landscape keyboard height, Control Center / Notification Center in landscape, cross-fade.
   Tests: tst_edgetoedge, tst_surfacetouch, tst_edgeswipearea, tst_shell with `orientation = 90`.
-- [ ] **SSH in Settings, over Wi-Fi, with its own random password** (planned, not started).
+- [ ] **SSH in Settings, over Wi-Fi, with its own random password** (next after the first image).
   - Today: SSH is on in every image and reachable over USB only (nftables rules of
     `packaging/deb/tessera-phone`); the password is the account password = lock-screen passcode
     (147147 until setup changes it).
@@ -151,8 +161,9 @@ Last updated 2026-12-13.
     the password behind the passcode with Show and Regenerate, and the `ssh user@...` lines for
     USB and Wi-Fi. Docs, setup and installer texts that say "the passcode is the SSH password"
     change.
-  - Decision needed: after this, the passcode no longer logs in over SSH (only the generated
-    password or a key); phones that upgrade get a password generated and a notification.
+  - Decided 2026-12-13: the SSH password is not the passcode; the passcode no longer logs in over
+    SSH (only the generated password or a key).
+
 - [ ] **Power-off slider closer to iOS** (`modules/power/qml/PowerSlider.qml`, `PowerSheet.qml`):
   the look and feel of "slide to power off": knob, track, label shimmer, how the rest of the
   sheet fades as the knob moves, the commit. Compare side by side with the reference and list

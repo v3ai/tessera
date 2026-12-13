@@ -83,8 +83,7 @@ tag vX.Y.Z on main
   └─ CI (native arm64, ubuntu:26.04): build packages once ── ctest on aarch64
        ├─ image matrix: one image per phone with an `image` in devices.yaml
        │    vera-X.Y.Z-<device>.img.zst + SHA256SUMS on the GitHub release
-       └─ signed apt repository (suite resolute)
-            └─ installed phones: `sudo apt update && sudo apt full-upgrade` (and later Settings > Software Update)
+       └─ installed phones: flash the new image (Vera's apt repository is on hold, TODO.md)
 ```
 
 - Packages are device-independent (arm64 + all), so every phone runs the same build of Vera;

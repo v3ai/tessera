@@ -10,7 +10,6 @@ Rules-Requires-Root: no
 Package: tessera-phone
 Architecture: all
 Depends: ${misc:Depends},
- vera-archive-keyring,
  tessera,
  tessera-app-bash,
  tessera-app-browser,
@@ -107,11 +106,3 @@ Description: Vera on a phone: everything it needs installed, and its system sett
  .
  Face unlock and the voice assistant (about 100 MB) are recommended: a phone
  with little memory works without them.
-
-Package: vera-archive-keyring
-Section: misc
-Architecture: all
-Depends: ${misc:Depends}, ca-certificates
-Description: Key, source and pin of the Vera apt repository
- With this package "apt upgrade" also updates Vera. The pin makes apt prefer
- this repository for the packages Vera builds itself.

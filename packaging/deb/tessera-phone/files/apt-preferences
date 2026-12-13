@@ -1,0 +1,5 @@
+Explanation: Vera has its own builds of these (phone camera sensors, Qualcomm sensor hub). Keep the
+Explanation: installed ones when Ubuntu has a newer version: below 100 apt does not upgrade to it.
+Package: src:libcamera src:iio-sensor-proxy
+Pin: release o=Ubuntu
+Pin-Priority: 50

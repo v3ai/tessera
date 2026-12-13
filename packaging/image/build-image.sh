@@ -155,7 +155,7 @@ in_root apt-get -o Acquire::Retries=5 update
 in_root apt-get install -y --no-install-recommends \
 	-o Acquire::Retries=5 -o APT::Sandbox::User=root -o Dpkg::Use-Pty=0 \
 	-o Dpkg::Options::=--force-unsafe-io \
-	tessera-phone vera-archive-keyring $PACKAGES $recommends
+	tessera-phone $PACKAGES $recommends
 # shellcheck disable=SC2086
 [ -z "$recommends" ] || in_root apt-mark auto $recommends > /dev/null
 audit=$(in_root dpkg --audit)
@@ -253,8 +253,7 @@ step "Checks"
 [ -x "$root/usr/bin/tessera" ] || die "no /usr/bin/tessera"
 libraries=$(in_root ldd /usr/bin/tessera)
 ! grep 'not found' <<< "$libraries" || die "/usr/bin/tessera lacks libraries"
-for file in etc/tessera/device etc/apt/sources.list.d/vera.sources etc/apt/preferences.d/vera.pref \
-	usr/share/keyrings/vera-archive-keyring.asc; do
+for file in etc/tessera/device etc/apt/preferences.d/tessera-phone.pref; do
 	[ -s "$root/$file" ] || die "no /$file"
 done
 for unit in vera-session.service NetworkManager.service ModemManager.service nftables.service; do

@@ -1,8 +1,7 @@
-# Vera's images, and the signed apt repository for updates.
+# Vera's images. (The signed apt repository for updates is on hold: TODO.md.)
 #
 #   tag v*             build all packages and one image per phone, attach the images to the
-#                      release, publish the apt repository (GitHub Pages, with the website:
-#                      pages.yml)
+#                      release
 #   workflow_dispatch  build packages and images; inputs: which phones, only one stage (to try
 #                      things out cheaply), and whether to publish the repository
 #
@@ -66,11 +65,6 @@ jobs:
           PUBLISH: ${{ inputs.publish_repo }}
           ONLY: ${{ inputs.only || 'all' }}
         run: |
-          # tessera-phone needs it, after hours of building
-          case "$ONLY" in all)
-            [ -s packaging/apt/vera-archive-keyring.asc ] || {
-              echo "::error::no packaging/apt/vera-archive-keyring.asc (docs/RELEASING.md, One-time setup)"; exit 1; } ;;
-          esac
           project=$(sed -n 's/^project([A-Za-z0-9_]* VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)
           case "$GITHUB_REF" in
             refs/tags/v*)
@@ -287,11 +281,8 @@ jobs:
           SUFFIX: ${{ needs.plan.outputs.suffix }}
         run: |
           ls out/deb > out/parts.txt
-          # tessera-phone carries the repository's public key; "plan" insists on it for images
-          phone=packaging/deb/tessera-phone
-          [ -s packaging/apt/vera-archive-keyring.asc ] || { phone=; echo "::warning::no repository key yet: tessera-phone is not built"; }
           packaging/deb/build.sh --out out/deb --work out/work --version-suffix "$SUFFIX" \
-            packaging/deb/tessera $phone 2>&1 | tee out/build.log
+            packaging/deb/tessera packaging/deb/tessera-phone 2>&1 | tee out/build.log
           # only what was built here goes into this job's artifact
           mkdir out/new
           for f in out/deb/*.deb; do
@@ -421,7 +412,7 @@ jobs:
           sha256sum vera-* > SHA256SUMS
           cat SHA256SUMS
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Vera ${GITHUB_REF_NAME#v}" --notes "Images for each supported phone (flash instructions: docs/INSTALL-FP4.md). Phones already running Vera on Ubuntu update with: sudo apt update && sudo apt full-upgrade"
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Vera ${GITHUB_REF_NAME#v}" --notes "Images for each supported phone (flash instructions: docs/INSTALL-FP4.md). A phone that already runs Vera is updated by flashing it again, which erases it."
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber vera-* SHA256SUMS
 
   repo:
@@ -429,7 +420,7 @@ jobs:
     # deploys the website (site/) with it; pages.yml does the reverse. Same concurrency group:
     # one deploy at a time. Needs every image: phones must not get an update whose packages do
     # not even make an image.
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_repo
+    if: inputs.publish_repo
     needs: [kernel, parts, tessera, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

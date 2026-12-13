@@ -73,5 +73,5 @@ details.
 
 ## Updates
 
-A phone running Vera on Ubuntu updates with `sudo apt update && sudo apt full-upgrade`; the
-signed repository is `https://v3ai.github.io/tessera/apt` (docs/OS-BASE.md).
+`sudo apt update && sudo apt full-upgrade` updates the Ubuntu system. A new Vera is installed by
+flashing the new image, which erases the phone (its own package repository is on hold).

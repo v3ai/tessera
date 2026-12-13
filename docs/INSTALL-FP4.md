@@ -111,14 +111,14 @@ back to Android use Fairphone's official recovery image / "Fairphone OS installe
 
 ## 4. Updating Vera
 
-The phone updates over the network from the signed apt repository
-(`https://v3ai.github.io/tessera/apt`, set up by `vera-archive-keyring`):
+For now a new Vera means flashing the new image, which erases the phone. Ubuntu's own packages
+update over the network:
 
 ```sh
 ssh user@172.16.42.1 'sudo apt update && sudo apt full-upgrade'
 ```
 
-Kernel updates rewrite the boot image themselves (`qcom-phone-utils`). Restart the session with
+Restart the session with
 `sudo systemctl restart vera-session` (or reboot) to run a new shell.
 
 To try a package you built, copy the `.deb` files with `scp` (build: `packaging/deb/build.sh`,

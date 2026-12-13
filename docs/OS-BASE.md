@@ -12,7 +12,7 @@ there are in the tree with their origin and licence (`packaging/devices/*/ORIGIN
 | Firmware, sound profiles, udev rules, boot settings of one phone | `packaging/devices/<device>/` |
 | Vera, its apps, and what Ubuntu lacks or has too old | `packaging/deb/<source>/` |
 | Images | `packaging/image/build-image.sh` |
-| Updates | `https://v3ai.github.io/tessera/apt` (suite `resolute`, component `main`) |
+| Updates | Ubuntu's packages: `apt`. Vera: flash the new image; its own apt repository (`packaging/apt/`) is on hold, see `TODO.md` |
 
 ## Layout
 
@@ -35,7 +35,7 @@ packaging/
 | Source | Binary packages |
 |---|---|
 | `deb/tessera` | `tessera` (shell, session, boost helper), `tessera-kit`, `tessera-tools`, `tessera-dev-apps`, `tessera-face`, `tessera-appimage`, `tessera-app-<name>` |
-| `deb/tessera-phone` | `tessera-phone`: what a Vera phone has installed (dependencies) and the system settings; `vera-archive-keyring`: repository key, source and pin |
+| `deb/tessera-phone` | `tessera-phone`: what a Vera phone has installed (dependencies) and the system settings |
 | `deb/tessera-app-music` | `tessera-app-music` (the bundled AppImage) |
 | `deb/tessera-voice-models` | `tessera-voice-models`, `tessera-voice-wake` |
 | `deb/sherpa-onnx` | `sherpa-onnx`, `sherpa-onnx-dev` |

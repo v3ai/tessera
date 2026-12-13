@@ -8,8 +8,8 @@
 name: pages
 
 # By hand only for now: the site in the tree describes the Ubuntu images, and the newest release
-# does not have them yet. The first release on the new base deploys it (images.yml, job "repo");
-# then put the push trigger back: branches main; paths site/**, scripts/site-build.py,
+# does not have them yet. After the first release on the new base run this, and
+# put the push trigger back: branches main; paths site/**, scripts/site-build.py,
 # scripts/devices-matrix.py, packaging/devices/**, packaging/branding/**, docs/screens/**,
 # docs/INSTALL-FP4.md, this file.
 on:

@@ -1,7 +1,13 @@
 # Releasing Vera
 
-One tag builds the packages and an image for every supported phone, and publishes the signed apt
-repository that phones already running Vera update from without reflashing. What is built from
+One tag builds the packages and an image for every supported phone.
+
+> **On hold (2026-12-13): the apt repository for Vera's own packages.** A phone gets a new Vera by
+> flashing the new image, which erases it. `apt` on the phone updates Ubuntu's packages as usual.
+> Everything below about the signing key, the `repo` job and updating without reflashing is written
+> and waits for that decision; what it takes to turn it on is in `TODO.md`.
+
+What is built from
 what is in [OS-BASE.md](OS-BASE.md).
 
 ```
@@ -16,7 +22,7 @@ git tag vX.Y.Z && git push origin vX.Y.Z
        release     attaches every image that was built + SHA256SUMS to the GitHub release (a phone
                    whose image fails is left out and named in the run)
        repo        packaging/apt/publish.sh signs the apt repository; GitHub Pages gets it
-                   together with the website. Only when everything before it worked.
+                   together with the website. Only by hand (`publish_repo`) while on hold.
 
   -> .github/workflows/pages.yml (push to main touching site/, devices, screens, branding)
        site        rebuilds the website and deploys it with a copy of the live apt/ repository
@@ -33,7 +39,7 @@ jobs share the `pages` concurrency group, so one deploy never undoes another.
    - Private: `gh secret set VERA_APT_KEY < ~/.config/vera-apt/vera-archive-key.asc`, and keep a
      backup offline. Never commit it. Only the `repo` job sees the secret.
    - Public: commit it as `packaging/apt/vera-archive-keyring.asc`. The package
-     `vera-archive-keyring` installs it on the phones; without it `tessera-phone` does not build.
+     `vera-archive-keyring` (taken out while on hold) installs it on the phones.
 
    A phone accepts updates only from this key. To replace it, first publish a release, signed with
    the old key, whose `vera-archive-keyring.asc` has both public keys
@@ -75,7 +81,7 @@ Run without a tag: Actions > images > Run workflow.
 Such a build is numbered `X.Y.Z~git<date>.<commit>`, which sorts before the release X.Y.Z. Images
 are artifacts of the run (14 days), not a release. Logs of failed jobs are artifacts too (`log-*`).
 
-## Updating phones without reflashing
+## Updating phones without reflashing (on hold)
 
 The images have the repository, its key and a pin (`vera-archive-keyring`). On the phone:
 
