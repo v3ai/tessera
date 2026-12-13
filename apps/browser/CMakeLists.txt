@@ -64,6 +64,10 @@ set_target_properties(tessera-app-browser PROPERTIES OUTPUT_NAME tessera-app-bro
 # QML module, after QGuiApplication existed. Its static initialiser has to run before that:
 # QtWebEngineQuick::initialize() and the Chromium switches belong before the application object.
 target_link_options(tessera-app-browser PRIVATE "LINKER:--no-as-needed")
+if(TARGET tessera_app_browser_tst_webengine)
+    # The same for the test that runs the real engine.
+    target_link_options(tessera_app_browser_tst_webengine PRIVATE "LINKER:--no-as-needed")
+endif()
 add_executable(tessera_browser_launcher launcher/launcher.cpp)
 set_target_properties(tessera_browser_launcher PROPERTIES OUTPUT_NAME tessera-app-browser)
 install(TARGETS tessera_browser_launcher RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")

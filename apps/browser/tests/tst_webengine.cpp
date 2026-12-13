@@ -25,7 +25,7 @@ QStringList g_qmlProblems;
 {
     static const QRegularExpression benign(QStringLiteral(
         "createPlatformOpenGLContext|QRhiGles2|Failed to create RHI|Sandboxing disabled|GPUInfo|"
-        "QtWebEngineQuick::initialize|AA_ShareOpenGLContexts|EGL|GL context|/dev/dri|DRM render node|vaapi"),
+        "EGL|GL context|/dev/dri|DRM render node|vaapi"),
         QRegularExpression::CaseInsensitiveOption);
     if (type != QtFatalMsg && benign.match(msg).hasMatch())
         return;
@@ -59,6 +59,10 @@ private Q_SLOTS:
         QSKIP("built without QtWebEngine");
 #else
         QVERIFY(m_tmp.isValid());
+        // Set by QtWebEngineQuick::initialize(), which the app library calls before the application
+        // object exists. Called later it has no shared GL context and the first view crashes.
+        QVERIFY2(QCoreApplication::testAttribute(Qt::AA_ShareOpenGLContexts),
+                 "QtWebEngine was not initialised before the application object");
         // The engine path, not the mock pages; no session bus registration; data in a temp dir.
         qunsetenv("TESSERA_MOCK");
         qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/tessera-test-bus");
