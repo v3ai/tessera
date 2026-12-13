@@ -76,6 +76,8 @@ footer p a + a { margin-left: 20px; }
     .intro { padding-block: 40px 48px; }
     section { grid-template-columns: minmax(0, 1fr); padding-block: 28px; }
     .pictures + section { padding-top: 48px; }
+    #phone-images td { font-size: 14px; white-space: nowrap; padding-right: 10px; }
+    #phone-images td:first-child { font-size: 16px; white-space: normal; }
 }
 
 /* Installer */
