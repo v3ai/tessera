@@ -88,8 +88,8 @@ def main():
             if "volumeKeysCenterY" in p and not 0 < p["volumeKeysCenterY"] < lh:
                 bad("volumeKeysCenterY outside the screen")
     for i, d in devs.items():
-        if d["family"] in "AB" and d["pmos"]["image"] and i not in profiles:
-            errs.append("%s: has a pmOS image but no profile" % i)
+        if d["image"] and i not in profiles:
+            errs.append("%s: has an image but no profile" % i)
     if len(profiles) < 2:
         errs.append("suspiciously few profiles: %d" % len(profiles))
     for e in errs:

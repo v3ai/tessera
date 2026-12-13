@@ -1,7 +1,7 @@
 # Device census
 
 `devices.yaml` is the single machine-readable list of target phones. Device
-profiles, image builds, CI and `docs/DEVICES.md` are generated from it. Device
+profiles, the image matrix, CI and `docs/DEVICES.md` are generated from it. Device
 differences live in this data, never in `if (device == ...)` code.
 
 ## File format
@@ -39,10 +39,12 @@ in `notes` and set `confidence`.
 | volume_keys_side | left, right, both, null |
 | has_modem | bool or null |
 | cameras_mainline | yes, partial, no, unknown |
-| pmos | `{package, category: main/community/testing/archived/none, image, dt_compatible, notes}`; package is null iff category is none. `package` is the pmaports device package the image is built from; `image` is the pmbootstrap device name to install (`pmbootstrap init` device / `-d`), or null when no image can be built (no package, archived, or no mainline dts). Family A: `image` is the package name without `device-`. Family B: `package` is the generic SoC package (`device-qcom-msm8916`, ...), `image` is its codename (`qcom-msm8916`), never an archived per-phone package. `dt_compatible` lists the device-tree `compatible` strings of the phone's mainline dts (most specific first); the runtime picks the profile from them on generic SoC images. Empty when unknown. For B it is mandatory whenever `image` is set and is verified against the dts in the SoC kernel tree (version in `notes`) |
+| image | directory below `packaging/devices/` that builds Vera's image for the phone, or null. Only phones with an image are built (`scripts/devices-matrix.py --images`) and offered by the web installer. Vera images cover one phone for now; the others wait for their own kernel |
+| kernel | directory below `packaging/kernel/` the image uses; null exactly when `image` is null |
+| pmos | `{package, category: main/community/testing/archived/none, image, dt_compatible, notes}`; package is null iff category is none. This records where the phone's kernel and definitions can be found in postmarketOS's pmaports, for future ports (kernel sources, firmware, boot parameters, device-tree names). It decides nothing about what Vera builds. `package` is the pmaports device package; `image` is the pmaports device name, or null when pmaports has none usable (no package, archived, or no mainline dts). Family A: `image` is the package name without `device-`. Family B: `package` is the generic SoC package (`device-qcom-msm8916`, ...), `image` is its codename (`qcom-msm8916`), never an archived per-phone package. `dt_compatible` lists the device-tree `compatible` strings of the phone's mainline dts (most specific first); the runtime picks the profile from them on generic SoC images. Empty when unknown. For B it is mandatory whenever `image` is set and is verified against the dts in the SoC kernel tree (version in `notes`) |
 | halium | `{available: bool/null, distros: [...]}`; distros only when available is true |
 | tier_guess | full (modern GPU and 4 GB or more), lite (weak GPU or 1-3 GB), minimal (software rendering), unsupported |
-| status | `planned` → `builds` (image produced) → `boots` → `usable` (tester checklist passed on the latest release) → `supported` (a named tester re-checks every release); `unsupported` keeps a phone out of the image matrix (docs/PORTING.md) |
+| status | `planned` → `builds` (image produced; needs `image`) → `boots` → `usable` (tester checklist passed on the latest release) → `supported` (a named tester re-checks every release); `unsupported` keeps a phone out of the image matrix (docs/PORTING.md) |
 | confidence | high, medium, low (low requires notes) |
 | notes, sources | free text; list of URLs or file references |
 
@@ -58,6 +60,9 @@ without a pmOS package must be confidence low.
 3. Fill what you verified; use null plus a note for the rest.
 4. Run `scripts/devices-check.py` then `scripts/devices-table.py`; commit both
    the yaml and `docs/DEVICES.md`.
+5. To give the phone an image, add its kernel and device directories and a
+   `flash.json` entry (`docs/OS-BASE.md`, "Adding a phone"), then set `image` and
+   `kernel` here.
 
 ## Provenance
 

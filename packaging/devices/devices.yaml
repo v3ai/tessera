@@ -1,4 +1,11 @@
 # Vera device census. JSON-compatible YAML (valid JSON and valid YAML 1.2). See README.md.
+# Schema notes (details in README.md):
+#   image   directory below packaging/devices/ that builds this phone's Vera image, or null. Only
+#           phones with an image are built and appear in the web installer.
+#   kernel  directory below packaging/kernel/ the image uses; null when image is null.
+#   pmos    where the phone's kernel and definitions can be found in postmarketOS's pmaports. It is
+#           reference data for future ports (kernel sources, firmware, boot parameters); it decides
+#           nothing about what is built.
 {
  "schema_version": 1,
  "devices": [
@@ -40,6 +47,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Verified 2026-12-05 on the FuriLabs product page: Dimensity 900, Mali-G68 MC4, 6 GB LPDDR4X, 128 GB UFS 2.1, 6.59in FHD+ IPS 60/120 Hz (pixel count not published, so height_px is null; FHD+ means 1080 wide). The earlier entry (Helio G99, Mali-G57) was wrong; tier raised to full like the FLX1s. A community guide says it is a rebadged Gigaset GX6 (secondhand); Notebookcheck measures the GX6 at 6.6in 2412x1080, power key on the right; Gigaset shows a punch-hole on the GX6 Pro. The punch-hole cutout here comes from that and is unverified for the FLX1; volume-key side unknown (was a guess). FuriOS = Debian on Halium; Android-vendor kernel.",
    "sources": [
@@ -87,6 +96,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Specs from Liliputing/ItsFOSS coverage (6.7in 1600x720 90 Hz, 8 GB, 128 GB UFS, kill switches). Cutout shape/position and corner radius unverified. 720 px wide panel: logical scale will differ from 1080p devices. Vendor page (2026-12-05) confirms Dimensity 900, Mali-G68 MC4, 8 GB, 6.7in 1600x720 90 Hz, 170x76x8 mm; it does not describe the cutout.",
    "sources": [
@@ -133,6 +144,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "ItsFOSS (Dec 2025) states it is a rebadged FuriLabs FLX1s with the same specifications: Dimensity 900, Mali-G68 MC4, 8 GB, 6.7in 1600x720 90 Hz. Sold for enterprise/MDM orders (100+ units). Cutout and volume side copied from the FLX1s entry and unverified there too.",
    "sources": [
@@ -177,6 +190,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Vendor page (liberux.net, 2026-12-05): RK3588S, Mali-G610 MP4, 32 GB LPDDR4X in the top configuration, 6.34in OLED FullHD+ 2400x1080, three kill switches, removable 5300 mAh battery. The same page mentions a 16 GB entry-level LTE configuration (that is the separate liberux-nexx-community entry). FAQ: not yet available for purchase, so nothing has shipped. Cutout, buttons and corners not published.",
    "sources": [
@@ -221,6 +236,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "low",
    "notes": "Cheaper variant: 8 GB RAM / 128 GB, LTE (per ItsFOSS). SoC and panel assumed identical to NEXX; unverified. The vendor page (2026-12-05) names a 16 GB / 128 GB eMMC LTE entry-level configuration (EUR 890) and one vendor post mentions 8 GB; ItsFOSS says 8 GB base / 16 GB mid. Kept at 8 GB (smallest claimed) and low until the configurations are final.",
    "sources": [
@@ -266,6 +283,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Exists (commerce.jolla.com, Sep 2026 batches, Sailfish OS 5). Early batches 12 GB, Sep/Sep-II 2026 batches 8 GB (12 GB upgrade). GSMArena marks 1080x2260 as speculative. GPU not found in sources (Dimensity 7100 is a 6 nm mid-range SoC). Tier assumes a Mali-G6xx class GPU and 8 GB. Runs Sailfish OS 5 (RPM, glibc, own compositor); no Debian/Halium distro found, so Vera would need a Sailfish packaging track. Halium/hybris base version not verified. Vendor page re-read 2026-12-05: Dimensity 7100, 8 GB (12 GB option), \"6.36in ~390ppi FullHD AMOLED, 20:9\". The pixel count is not published: 1080x2260 gives 394 ppi (matches ~390) but is not 20:9, 1080x2400 would be 414 ppi; keep 1080x2260 as an estimate. Cutout and volume side not published.",
    "sources": [
@@ -309,6 +328,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Jolla spec page (2026-12-05): 8 GB RAM, 128 GB, 6.6in 1600x720, CPU 2x A75 + 6x A55 (= Unisoc T606), 179x78x8.5 mm. GSMArena lists the diagonal as 6.52in. The earlier 4 GB was wrong. deviceinfo sets no screen size. Cutout and volume side not published. GPU from the T606 (Mali-G57 MP1). Mainline Unisoc support is young.",
    "sources": [
@@ -356,6 +377,8 @@
    },
    "tier_guess": "minimal",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Original Sailfish device (codename sbj). 32-bit, 1 GB, qHD: treat as minimal at best.",
    "sources": [
@@ -407,6 +430,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Same board as the Gigaset GS290 (mainline dts comment). GS290 retail listings: 6.3in IPS 2340x1080, 4 GB, MediaTek MT6763 (Helio P23), Mali-G71 MP2, V-notch (waterdrop). The dts framebuffer confirms 1080x2340. Halium: UBports lists codename yggdrasil as Halium 9 (Android 9, kernel 4.4.146), focal OTA-12; Droidian lists the refresh yggdrasilx (and Gigaset GS290 on the pmOS wiki table), plain yggdrasil on Droidian not verified (2026-12 research, docs/research/halium-track.md).",
    "sources": [
@@ -458,6 +483,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Resolution from pmaports deviceinfo; diagonal from memory.",
    "sources": [
@@ -504,6 +531,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Geizhals: Helio P23 (MT6763V), 4 GB, 6.1in IPS 1560x720, display with a cutout (shape not given, so cutout null). So it does NOT share the Volla Phone panel (1080x2340); the earlier \"same hardware\" assumption was wrong. GPU Mali-G71 MP2 (Notebookcheck). Halium: Droidian 101 lists Volla Phone X (yggdrasilx) as a supported device (Droidian release notes, Sep 2025); Halium base not verified.",
    "sources": [
@@ -552,6 +581,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Specs from memory; panel unverified. Halium: UBports lists vidofnir as Halium 12 (Android 12), focal OTA-12; Droidian 101 added vidofnir (Sep 2025). See docs/research/halium-track.md.",
    "sources": [
@@ -599,6 +630,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "8/256 GB, 6.78in AMOLED per UL Benchmarks and teltarif. UT codename algiz. Halium: Droidian 101 added algiz (Sep 2025); UBports device page shows 93% port progress, focal only, not in the current release (2026-12 fetch; its 24.04 status is contradictory across sources).",
    "sources": [
@@ -645,6 +678,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Launch coverage (Notebookcheck, Liliputing): Dimensity 7300, 6.67in 2400x1080 120 Hz OLED, 8 GB / 128 GB base (Plinius Plus: 12 GB / 256 GB, pogo pins), modular battery. Cutout and volume side not described. GPU not looked up (Dimensity 7300: Mali-G615 MC2 per MediaTek, not verified here).",
    "sources": [
@@ -692,6 +727,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Reviews (TechRadar, IT Pro): Dimensity 800 (MT6873), 8 GB LPDDR4X, 128 GB, AMOLED 1080x2340; diagonal quoted as 6.39in (FHD+), 6.4in (IT Pro) and 6.53in (2020 announcement); 6.39 kept. The Dimensity 1000 of the campaign was dropped. Cutout not described. Landscape slider with keyboard: landscape-first layout is a UI question.",
    "sources": [
@@ -738,6 +775,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Clamshell with keyboard; resolution from pmaports, rest from memory. 4G variants: 4 GB RAM.",
    "sources": [
@@ -783,6 +822,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Spec databases (UL Benchmarks, GSMChoice): Helio P70, 6 GB, 128 GB, inner display 5.99in 2160x1080 (panel type quoted as IPS or AMOLED), outer cover display 1.91in 570x240 (not modeled). Cutout and buttons not described.",
    "sources": [
@@ -829,6 +870,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Landscape slider. Brief placed it in no family; no current pmOS package, so D. Previously supported in pmOS (verify on wiki). Halium: Droidian officially supports qx1000 (Pro1) and qx1050 (Pro1-X) (Droidian snapshot 27 notes, libinput fix in 101). UBports page: 69%, xenial only, not in the current release. Re-verified 2026-12-05: LineageOS device data gives MSM8998, 6 GB, 5.99in AMOLED 1080x2160. Volume side right is unverified.",
    "sources": [
@@ -875,6 +918,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Landscape slider; pmaports reports 1080x2160.",
    "sources": [
@@ -917,6 +962,8 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Android BlackBerry-Classic style device with square 720x720 3.5in panel and hardware keyboard; ships Android, LineageOS supported. Square screen needs dedicated layout work, so unsupported until the shell handles non-portrait/square panels. Specs from LineageOS wiki and press.",
    "sources": [
@@ -960,6 +1007,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "2 GB base (3 GB convergence). GLES2 only. Volume key side not verified (null).",
    "sources": [
@@ -1003,6 +1052,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "Midgard GPU and 720p; tier set lite by judgement though RAM is 4 GB.",
    "sources": [
@@ -1045,6 +1096,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "Hardware kill switches; 3 GB RAM; PureOS native.",
    "sources": [
@@ -1087,6 +1140,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "US-assembled variant; assumed identical to Librem 5 for software.",
    "sources": [
@@ -1132,6 +1187,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "6/8 GB variants; notch dimensions unmeasured. Corner radius 8 pt is an estimate from the LineageOS rounded_corner_radius overlay (8 dp (21 px at 420 dpi; may understate the glass)) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout notch path from x -183 to 183, 80 px deep: 133x29 pt at x 130. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -1178,6 +1235,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "6/8 GB variants. Corner radius 8 pt is an estimate from the LineageOS rounded_corner_radius overlay (8 dp (21 px at 420 dpi; may understate the glass)) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout rect approximation M -85,0 V 79 H 85 V 0 Z: 62x29 pt at x 166. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -1221,6 +1280,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Brief put this in A but pmaports has no N10 package (only N100 \"billie2\"), so D. Wikipedia and LineageOS: Snapdragon 690 (SM6350), Adreno 619L, 6 GB, 6.49in IPS 1080x2400 90 Hz, front camera in the top-left corner, codename billie. Halium availability not checked.",
    "sources": [
@@ -1264,6 +1325,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Not in brief's family lists; own pmOS package, so A.",
    "sources": [
@@ -1309,6 +1372,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "6/8 GB variants. Corner radius 38 pt is an estimate from the LineageOS rounded_corner_radius overlay (104 px top) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M -270,0 L -270,86 L 270,86 L 270,0 Z: 196x31 pt at x 98. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -1355,6 +1420,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "Cutout set to none (was waterdrop from memory): the mainline panel driver drives \"visionox,rm69299-shift\" (the compatible in sdm845-shift-axolotl.dts) at the full 1080x2160 18:9 mode, and the LineageOS overlay for axolotl configures no display cutout. Confirm on hardware. LineageOS lists 8 GB; 6 GB kept as the smallest variant (unverified).",
    "sources": [
@@ -1402,6 +1469,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "32-bit armv7, 2 GB.",
    "sources": [
@@ -1450,6 +1519,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": "fairphone-fp4",
+   "kernel": "qcom-sm6350",
    "confidence": "high",
    "notes": "Profile already in modules/core/assets/devices/fairphone-fp4.json; 6/8 GB.",
    "sources": [
@@ -1496,6 +1567,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout circle centre (612, 59.5) radius 43.5 px: 29x29 pt at x 190, y 5 (scale 3). Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -1539,6 +1612,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Wikipedia: Snapdragon 7s Gen 3, Adreno 810, 8 GB (6+ variant 12 GB, Snapdragon 7s Gen 4), 6.31in OLED FHD+ 120 Hz 20:9. Mainline GPU status unverified.",
    "sources": [
@@ -1585,6 +1660,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "Corner radius 14 pt is an estimate from the LineageOS rounded_corner_radius overlay (39 px) at scale 2.75.",
    "sources": [
@@ -1631,6 +1708,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "pmaports lists 1080x2160 for bonito (hardware is 1080x2160). Corner radius 14 pt is an estimate from the LineageOS rounded_corner_radius overlay (39 px) at scale 2.75.",
    "sources": [
@@ -1676,6 +1755,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "32-bit armv7, 2 GB.",
    "sources": [
@@ -1720,6 +1801,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Volume side from hardware memory (left keys + assistant key).",
    "sources": [
@@ -1765,6 +1848,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "3 GB.",
    "sources": [
@@ -1812,6 +1897,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "India/Global variants (joyeuse/curtana). Wikipedia (Redmi Note 9): the global Note 9 Pro (joyeuse) has 6 GB only (was 4 GB). Corner radius 34 pt is an estimate from the LineageOS rounded_corner_radius overlay (93 px) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 102 H 36 V 0 H 0 Z (72x102 px box): 26x26 pt at x 184, y 11. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -1863,6 +1950,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Wikipedia (Redmi Note 9): Note 9S / Note 9 Pro India 4/6 GB. Corner radius 34 pt is an estimate from the LineageOS rounded_corner_radius overlay (93 px) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 102 H 36 V 0 H 0 Z (72x102 px box): 26x26 pt at x 184, y 11. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -1912,6 +2001,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Dedicated archived package; B via generic SoC image is the proposed route. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -1958,6 +2049,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2004,6 +2097,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Newer J5 2016 (j5x) is a separate testing package. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2050,6 +2145,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "low",
    "notes": "pmaports build is 32-bit armv7 userspace on a 64-bit SoC. The mainline dts itself warns: \"The original firmware from Samsung can only boot ARM32 kernels on some variants ... There seems to be no way to boot ARM64 kernels on 32-bit devices\". The generic qcom-msm8916 device package is aarch64 only, so the image is expected NOT to boot on those variants; only a tester can tell which ones. Kept low. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2096,6 +2193,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2142,6 +2241,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2188,6 +2289,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "1 GB; weakest of the B set. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2234,6 +2337,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "LineageOS device data: 1/2 GB, so 1 GB smallest (was 2 GB). Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2281,6 +2386,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Brief listed Idol 3 under msm8916; the 5.5in model is MSM8939 (covered by qcom-msm8916 dtb glob *39-*). Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2327,6 +2434,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "4 GB; GPU firmware for tissot shipped in firmware-qcom-msm8953. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2373,6 +2482,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "3/4 GB.",
    "sources": [
@@ -2419,6 +2530,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Snapdragon variant only (mido = Redmi Note 4/4X); MediaTek Redmi Note 4 (nikel) is a different device and not covered. LineageOS device data: 2/3/4 GB, so 2 GB smallest (was 3 GB). Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2466,6 +2579,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Moto G5 Plus. msm8953-motorola-potter.dts verified in the msm8953 kernel, so it builds from the generic image; hardware support beyond display/touch unverified. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2509,6 +2624,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "low",
    "notes": "Moto G5S Plus. Specs verified (GSMArena via search, Notebookcheck review unit): Snapdragon 625, 5.5in 1080x1920 IPS, 3/32 GB and 4/64 GB, so 3 GB smallest. No sanders dts in msm8953-mainline/linux v7.1.3-r0 (Makefile lists potter but not sanders) and no pmaports package, so no image. Must stay low while family B has no package (devices-check rule); it would fit family D better. Corner radius 0 is an estimate: 16:9 LCD of the 2014-2017 era with a rectangular active area.",
    "sources": [
@@ -2558,6 +2675,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Generic package has no dtb/resolution of its own, so panel values are Poco X3 NFC spec-sheet values. Corner radius 33 pt is an estimate from the LineageOS rounded_corner_radius overlay (91 px top / 89 px bottom) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 91 H 36 V 0 H 0 Z (72x91 px box): 26x26 pt at x 184, y 7. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -2603,6 +2722,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Poco X3 (India). LineageOS ships one surya build for it: its device data lists \"POCO X3 India (karna)\" as a surya variant and model M2007J20CI next to M2007J20CG, with one screen (6.67in 2400x1080 IPS) and 6/8 GB. So the qcom-sm7150 image should boot it with the surya dtbs; the running dts then reports xiaomi,surya, which selects the xiaomi-surya profile (same panel). That is why image stays null here: there is no karna-only compatible string, and a string listed by two profiles never selects. Not tested. Corner radius 33 pt is an estimate from the LineageOS rounded_corner_radius overlay (91 px top / 89 px bottom (surya build, karna variant)) at scale 2.75. The profile cutout is hand-tuned (\"cutout\" removed from its generated list) from the LineageOS config_mainBuiltInDisplayCutout M 0,0 H -36 V 91 H 36 V 0 H 0 Z (surya build): 26x26 pt at x 184, y 7. Android draws this as a bounding region, so it may be a little larger than the visible cutout.",
    "sources": [
@@ -2650,6 +2771,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "Bezel-less, no cutout.",
    "sources": [
@@ -2695,6 +2818,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Wikipedia (Redmi 9): Helio G80, Mali-G52 MC2, 3/4/6 GB, 6.53in 1080x2340; codename lancelot covers Redmi 9 and Redmi 9 Prime (Wikipedia). pmaports dtb names it mt6769t. Waterdrop cutout not cited.",
    "sources": [
@@ -2738,6 +2863,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Wikipedia (Redmi 9) confirms galahad = Redmi 9 (NFC); the article gives one panel (6.53in 1080x2340) and 3/4/6 GB for the Redmi 9 range without separating the NFC model, so 3 GB is the range minimum. The entry was named Redmi 9 Prime, but Redmi 9 Prime is lancelot (xiaomi-lancelot entry); renamed. No pmaports package (not even archived); family C only by its lancelot sibling.",
    "sources": [
@@ -2783,6 +2910,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "3/4 GB; panel not in deviceinfo. Wikipedia (Redmi Note 9): 6.53in 2340x1080 (body text; the infobox says 1536x2400, taken as a typo), Helio G85, 3/4 GB, hole punch in the left corner.",
    "sources": [
@@ -2829,6 +2958,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "32-bit, 2 GB.",
    "sources": [
@@ -2873,6 +3004,8 @@
    },
    "tier_guess": "minimal",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Ubuntu Edition model (HD, 1 GB); 32-bit.",
    "sources": [
@@ -2918,6 +3051,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "3 GB.",
    "sources": [
@@ -2962,6 +3097,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "3/4 GB.",
    "sources": [
@@ -3006,6 +3143,8 @@
    },
    "tier_guess": "minimal",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Ubuntu Edition (krillin), legacy Halium 5.1; 32-bit 1 GB. UBports page: 91.9%, xenial (16.04) only, not supported by the current Ubuntu Touch release (2026-12 fetch); 32-bit, no Droidian.",
    "sources": [
@@ -3052,6 +3191,8 @@
    },
    "tier_guess": "lite",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "21:9 panel; 3/4 GB. xperia-nile family (same as XA2 package pioneer); a new device package would be small.",
    "sources": []
@@ -3095,6 +3236,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "SM6125 has mainline kernel/ pmOS devices (Redmi Note 8 etc.).",
    "sources": []
@@ -3138,6 +3281,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "pmaports has a SM6350 SoC kernel.",
    "sources": []
@@ -3181,6 +3326,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "",
    "sources": []
@@ -3223,6 +3370,8 @@
    },
    "tier_guess": "full",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Wikipedia: Snapdragon 695 (SM6375), Adreno 619, 6 GB (8 GB in HK/JP/TW), 6.1in OLED 2520x1080 21:9. No cutout (top bezel) is not stated by the source; kept. Volume side not stated.",
    "sources": [
@@ -3267,6 +3416,8 @@
    },
    "tier_guess": "minimal",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Ubuntu Touch codename arale; only closed PowerVR driver => software rendering. Probably runs 32-bit userspace.",
    "sources": []
@@ -3307,6 +3458,8 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "high",
    "notes": "256 MB RAM, landscape, resistive touch: not feasible.",
    "sources": [
@@ -3349,6 +3502,8 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Not feasible (SGX closed driver, 1 GB, armv7).",
    "sources": [
@@ -3391,6 +3546,8 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "Wikipedia: TI OMAP3630 (1 GHz Cortex-A8), 1 GB on final developer units (512 MB on some prototypes), 4.0in TFT 854x480, slide-out QWERTY keyboard; developer-only.",
    "sources": [
@@ -3433,6 +3590,8 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "ARMv4T, 128 MB, no GPU: not feasible.",
    "sources": []
@@ -3473,6 +3632,8 @@
    },
    "tier_guess": "unsupported",
    "status": "planned",
+   "image": null,
+   "kernel": null,
    "confidence": "medium",
    "notes": "ARMv4T, 128 MB: not feasible.",
    "sources": []
