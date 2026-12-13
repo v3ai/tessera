@@ -25,6 +25,15 @@ Last updated 2026-12-13.
     states no licence). It stays out of any apt repository.
   - Updates that change only the initramfs do not rewrite the boot partition; kernel updates do.
 
+- [ ] **Rename the repository to `v3ai/vera`, with the first Ubuntu release** (decided 2026-12-13).
+  Not while a build runs. GitHub redirects the repository's links, but not its Pages address.
+  1. `gh repo rename vera -R v3ai/tessera`; never create another repository named `tessera`.
+  2. Replace `v3ai/tessera` and `v3ai.github.io/tessera` in the tree (`git grep`: README, docs,
+     `site/`, `site/js/release.js` `REPO`, `packaging/apt/vera.sources`, the phone package).
+  3. Deploy the website (`pages.yml`) and try the web installer at `v3ai.github.io/vera/`.
+  4. New public repository `v3ai.github.io` with pages under `tessera/` that forward to the new
+     address (`index.html`, `flash.html`).
+  Package, program and D-Bus names stay `tessera`.
 - [ ] **Updates without reflashing: signing key and Vera's apt repository** (on hold by decision,
   2026-12-13: until then a new Vera means flashing, which erases the phone). The scripts and the
   workflow job exist and were tried with a throwaway key only. To turn it on:
