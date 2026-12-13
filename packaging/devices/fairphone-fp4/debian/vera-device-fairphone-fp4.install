@@ -1,0 +1,8 @@
+files/device etc/tessera
+files/50-vera-device.conf etc/UPower/UPower.conf.d
+files/51-qcom.conf usr/share/wireplumber/wireplumber.conf.d
+files/52-fairphone-fp4.conf usr/share/wireplumber/wireplumber.conf.d
+files/81-vera-fairphone-fp4.rules usr/lib/udev/rules.d
+files/50-vera-gstreamer.conf usr/lib/environment.d
+files/hexagonrpcd.service.d usr/lib/systemd/system
+files/iio-sensor-proxy.service.d usr/lib/systemd/system

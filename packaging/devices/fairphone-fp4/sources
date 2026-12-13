@@ -1,0 +1,6 @@
+# Firmware of the phone, taken from Fairphone's own system updates.
+b6836a8770c089615698ec26d397530c75086457c309d7220265da1203f2b06c4021d5a872244ad1e5a4a19d0d8192c13ae2051538e24d1df5292480daa6309d firmware.tar.gz https://github.com/FairBlobs/FP4-firmware/archive/222756885ff5eb24ee89684ef8cfe860a45a54ec/FP4-firmware-222756885ff5eb24ee89684ef8cfe860a45a54ec.tar.gz
+# Joins a split firmware image (.mdt, .b00, .b01, ...) into the one file the kernel loads.
+8b41e5e9ca4786532e2785b304a847f2a6ea73281e0ce5884da78e9f65f15f509db4d8a04ffe401739e9a2d88bad71e5ffc5093cf98cebdfd0286051e54ce7c0 pil-squasher.tar.gz https://github.com/linux-msm/pil-squasher/archive/3c9f8b8756ba6e4dbf9958570fd4c9aea7a70cf4/pil-squasher-3c9f8b8756ba6e4dbf9958570fd4c9aea7a70cf4.tar.gz
+# Sound: the mixer setup (ALSA UCM) of the phone.
+7d5cf59b6a71bafb11a19a23c08c9ac206cfe47116671f5e4d4851241a1ce7955e39eb6c0ef09206c8c61e76c464ba5b7a835015b36ddf9b56fe2476b98cf963 alsa-ucm-conf.tar.gz https://github.com/sm6350-mainline/alsa-ucm-conf/archive/4618b054b80f32bd8f0deeaf93e37fbfde256251.tar.gz

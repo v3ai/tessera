@@ -1,0 +1,4 @@
+# The sensors are behind the audio processor, which shows up as a FastRPC device.
+# iio-sensor-proxy's own rules (80-iio-sensor-proxy.rules) turn on light and compass only;
+# add the accelerometer and the proximity sensor, and say how the accelerometer is mounted.
+ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-proximity", ENV{ACCEL_MOUNT_MATRIX}="-1, 0, 0; 0, -1, 0; 0, 0, -1"

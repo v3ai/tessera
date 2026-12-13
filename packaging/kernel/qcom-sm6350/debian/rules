@@ -1,0 +1,56 @@
+#!/usr/bin/make -f
+# The kernel is built with clang, as postmarketOS builds it: that is the kind of compiler this
+# configuration has been used with on phones.
+
+RELEASE := $(shell cat debian/release)
+UPSTREAM := $(shell dpkg-parsechangelog -S Version | sed 's/-[^-]*$$//')
+DATE := $(shell dpkg-parsechangelog -S Date)
+IMAGE := $(CURDIR)/debian/linux-image-$(RELEASE)
+JOBS := $(or $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS))),$(shell nproc))
+CCACHE := $(if $(CCACHE_DIR),ccache ,)
+
+# arch/arm64 has hundreds of boards; only this SoC family's are wanted.
+DTS := linux/arch/arm64/boot/dts
+DTBS := $(patsubst $(DTS)/%.dts,%.dtb,$(wildcard $(DTS)/qcom/sm6350-*.dts $(DTS)/qcom/sm7225-*.dts))
+
+# dh exports the distribution's compiler flags, which are not for a kernel.
+unexport CFLAGS CXXFLAGS CPPFLAGS LDFLAGS ASFLAGS
+
+# LOCALVERSION is the end of the release. The other variables keep the build machine's name,
+# its user and the time out of the kernel.
+KFLAGS := ARCH=arm64 LLVM=1 CC="$(CCACHE)clang" HOSTCC="$(CCACHE)clang" \
+	LOCALVERSION="$(patsubst $(UPSTREAM)%,%,$(RELEASE))" \
+	KBUILD_BUILD_USER=vera KBUILD_BUILD_HOST=vera KBUILD_BUILD_VERSION=1 \
+	KBUILD_BUILD_TIMESTAMP="$(DATE)"
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+
+override_dh_auto_configure:
+	./configure.sh linux $(KFLAGS)
+	test "$$($(MAKE) -s --no-print-directory -C linux $(KFLAGS) kernelrelease)" = "$(RELEASE)"
+
+override_dh_auto_build:
+	$(MAKE) -C linux -j$(JOBS) $(KFLAGS) Image.gz modules $(DTBS)
+	test -z "$(CCACHE)" || ccache --show-stats
+
+override_dh_auto_test:
+
+# The kernel's name is Debian's; the file is Image.gz, which is what Android's boot loader takes.
+# qcom-phone-utils looks for the device trees in /usr/lib/linux-image-<release>/ when it makes
+# the boot image. modules_install only warns when depmod is missing, hence the test.
+override_dh_auto_install:
+	$(MAKE) -C linux -j$(JOBS) $(KFLAGS) \
+		INSTALL_MOD_PATH="$(IMAGE)/usr" INSTALL_MOD_STRIP=1 modules_install
+	rm -f "$(IMAGE)/usr/lib/modules/$(RELEASE)/build"
+	test -s "$(IMAGE)/usr/lib/modules/$(RELEASE)/modules.dep.bin"
+	install -Dm644 linux/arch/arm64/boot/Image.gz "$(IMAGE)/boot/vmlinuz-$(RELEASE)"
+	install -Dm644 linux/System.map "$(IMAGE)/boot/System.map-$(RELEASE)"
+	install -Dm644 linux/.config "$(IMAGE)/boot/config-$(RELEASE)"
+	set -e; for dtb in $(DTBS); do \
+		install -Dm644 "$(DTS)/$$dtb" "$(IMAGE)/usr/lib/linux-image-$(RELEASE)/$$dtb"; done
+
+# modules_install has stripped the modules; they are compressed and not for these tools.
+override_dh_strip override_dh_dwz override_dh_strip_nondeterminism override_dh_makeshlibs:

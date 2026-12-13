@@ -1,0 +1,41 @@
+Source: vera-device-fairphone-fp4
+Section: misc
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/v3ai/tessera
+Rules-Requires-Root: no
+
+Package: vera-device-fairphone-fp4
+Architecture: all
+Depends: ${misc:Depends},
+ linux-image-vera-qcom-sm6350,
+ vera-firmware-fairphone-fp4,
+ linux-firmware-qualcomm-graphics,
+ linux-firmware-qualcomm-wireless,
+ wireless-regdb,
+ initramfs-tools,
+ zstd,
+ qcom-phone-utils,
+ qbootctl,
+ rmtfs,
+ tqftpserv,
+ 81voltd,
+ hexagonrpcd,
+ iio-sensor-proxy (>= 3.9),
+ alsa-ucm-conf
+Conflicts: droid-juicer, protection-domain-mapper
+Description: Vera on the Fairphone 4
+ Everything Vera needs to know about and have on this phone: the kernel, the
+ firmware, the services that talk to the modem and the sensor hub, the sound
+ setup, and what the initramfs must contain.
+
+Package: vera-firmware-fairphone-fp4
+Architecture: all
+Section: non-free-firmware/kernel
+Depends: ${misc:Depends}
+Description: firmware for the Fairphone 4
+ Firmware of the graphics processor, the modem, Wi-Fi, Bluetooth, the audio
+ amplifiers and the signal processors, and the files the sensor hub reads,
+ as Fairphone ships them.

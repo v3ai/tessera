@@ -1,0 +1,24 @@
+Source: linux-vera-qcom-sm6350
+Section: kernel
+Priority: optional
+Maintainer: Tessera developers <tessera@example.invalid>
+Build-Depends: debhelper-compat (= 13), bc, bison, ccache, clang, cpio, flex, gawk, kmod, libelf-dev,
+ libssl-dev, lld, llvm, python3, rsync, zstd
+Standards-Version: 4.7.2
+Homepage: https://github.com/sm6350-mainline/linux
+Rules-Requires-Root: no
+
+Package: linux-image-@RELEASE@
+Architecture: arm64
+Depends: kmod, linux-base, ${misc:Depends}
+Recommends: initramfs-tools
+Provides: linux-image
+Description: Linux kernel for phones with a Snapdragon 690 or 750G
+ Mainline Linux with the patches of the sm6350-mainline project, configured for
+ Vera. Contains the kernel (Image.gz), its modules and the device trees.
+
+Package: linux-image-vera-qcom-sm6350
+Architecture: arm64
+Depends: linux-image-@RELEASE@ (= ${binary:Version}), ${misc:Depends}
+Description: Linux kernel for phones with a Snapdragon 690 or 750G (current)
+ Depends on the current kernel package, so that updates bring new kernels.

@@ -1,0 +1,26 @@
+#!/bin/sh
+# What the phone needs before its root file system is mounted. The hook of qcom-phone-utils
+# does something like this too, but finds out which phone it is from /proc/cmdline, so it adds
+# nothing when the image is built on another computer.
+set -e
+
+case "$1" in
+prereqs) exit 0 ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+# Display, touch, USB and storage. Most are built into our kernel; naming a built-in driver
+# does no harm, and a later kernel may have it as a module.
+manual_add_modules dispcc-sm6350 gpucc-sm6350 gpi i2c-qcom-geni icc-osm-l3 \
+	msm panel-himax-hx83112a qcom-lcdb-regulator qcom-refgen-regulator qcom-wled \
+	himax_hx83112b libcomposite phy-qcom-qmp-combo phy-qcom-qmp-ufs phy-qcom-qusb2 \
+	qcom-pon ufs-qcom
+
+# The GPU driver asks for its firmware as soon as the splash opens the display. The IPA driver
+# (mobile data) does not try a second time when its firmware is missing, and initramfs-tools
+# may put network drivers into the initramfs.
+for file in qcom/a630_sqe.fw qcom/a619_gmu.bin \
+	qcom/sm7225/fairphone4/a615_zap.mbn qcom/sm7225/fairphone4/ipa_fws.mbn; do
+	add_firmware "$file" || echo "W: vera-device-fairphone-fp4: firmware $file is missing" >&2
+done

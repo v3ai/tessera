@@ -1,0 +1,47 @@
+#!/usr/bin/make -f
+
+FW := debian/vera-firmware-fairphone-fp4/usr/lib/firmware
+# The firmware-name properties of the phone's device tree ask for this directory.
+FWDEV := $(FW)/qcom/sm7225/fairphone4
+HEXAGONFS := debian/vera-firmware-fairphone-fp4/usr/share/qcom/sm7225/Fairphone
+UCM := debian/vera-device-fairphone-fp4/usr/share/alsa/ucm2
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) -C pil-squasher pil-squasher
+	set -e; cd firmware; for name in a615_zap adsp cdsp lagoon_ipa_fws modem; do \
+		../pil-squasher/pil-squasher $$name.mbn $$name.mdt; done
+
+override_dh_auto_install:
+	# GPU. a630_sqe.fw, the other half, is in linux-firmware-qualcomm-graphics.
+	install -Dm644 -t $(FW)/qcom firmware/a619_gmu.bin
+	install -Dm644 -t $(FWDEV) firmware/a615_zap.mbn
+	# Audio and sensor processor, compute processor, modem, and their service lists.
+	install -Dm644 -t $(FWDEV) firmware/adsp.mbn firmware/adsp*.jsn \
+		firmware/cdsp.mbn firmware/cdsp*.jsn firmware/modem.mbn firmware/modem*.jsn
+	cp -r firmware/modem_pr $(FWDEV)/
+	# Mobile data. The device tree calls it ipa_fws.mbn.
+	install -Dm644 firmware/lagoon_ipa_fws.mbn $(FWDEV)/ipa_fws.mbn
+	# Wi-Fi: tqftpserv hands it to the modem. ath10k's own files are in
+	# linux-firmware-qualcomm-wireless.
+	install -Dm644 -t $(FWDEV) firmware/wlanmdsp.mbn
+	# Bluetooth. Ubuntu has other versions of these, as .zst; the kernel prefers plain files.
+	install -Dm644 -t $(FW)/qca firmware/apbtfw11.tlv firmware/apnv11.bin
+	# Speaker amplifiers: the driver asks for the bare file names, without a directory.
+	install -Dm644 -t $(FW) firmware/aw882xx_monitor.bin \
+		firmware/aw882xx_spk_reg_l.bin firmware/aw882xx_spk_reg_r.bin
+	# The files the sensor hub reads through hexagonrpcd.
+	install -d $(HEXAGONFS)
+	cp -r firmware/hexagonfs $(HEXAGONFS)/fp4
+	# None of this is run here, but some files are marked as programs.
+	find $(FW) $(HEXAGONFS) -type f -exec chmod 644 {} +
+	# Sound: only this phone's files; the rest of the tree is in alsa-ucm-conf. ALSA looks
+	# for conf.d/<card driver>/<card name>.conf.
+	install -Dm644 -t $(UCM)/Fairphone/fp4 alsa-ucm-conf/ucm2/Fairphone/fp4/*.conf
+	install -d $(UCM)/conf.d/sm7225
+	ln -s ../../Fairphone/fp4/fp4.conf "$(UCM)/conf.d/sm7225/Fairphone 4.conf"
+
+# Some of the firmware looks like programs or archives. It stays as it is.
+override_dh_strip override_dh_strip_nondeterminism override_dh_dwz override_dh_makeshlibs override_dh_shlibdeps:

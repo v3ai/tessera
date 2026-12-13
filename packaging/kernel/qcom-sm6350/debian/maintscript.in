@@ -1,0 +1,19 @@
+#!/bin/sh
+# The work of a kernel package is done by the hooks of other packages, as with Debian's and
+# Ubuntu's kernels: initramfs-tools makes the initramfs, qcom-phone-utils writes the boot image.
+set -e
+
+version=@RELEASE@
+image=/boot/vmlinuz-$version
+
+export DEB_MAINT_PARAMS="$*"
+export INITRD=Yes
+hooks=
+for dir in /etc/kernel/@SCRIPT@.d /usr/share/kernel/@SCRIPT@.d; do
+	[ ! -d "$dir" ] || hooks="$hooks $dir"
+done
+[ -z "$hooks" ] || run-parts --report --exit-on-error --arg="$version" --arg="$image" $hooks
+
+#DEBHELPER#
+
+exit 0
