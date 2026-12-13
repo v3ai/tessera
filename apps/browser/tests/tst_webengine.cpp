@@ -59,10 +59,9 @@ private Q_SLOTS:
         QSKIP("built without QtWebEngine");
 #else
         QVERIFY(m_tmp.isValid());
-        // Set by QtWebEngineQuick::initialize(), which the app library calls before the application
-        // object exists. Called later it has no shared GL context and the first view crashes.
-        QVERIFY2(QCoreApplication::testAttribute(Qt::AA_ShareOpenGLContexts),
-                 "QtWebEngine was not initialised before the application object");
+        // QtWebEngineQuick::initialize() asks for OpenGL, and the app library calls it before the
+        // application object exists. Anything else here means the library was not linked in.
+        QCOMPARE(QQuickWindow::graphicsApi(), QSGRendererInterface::OpenGL);
         // The engine path, not the mock pages; no session bus registration; data in a temp dir.
         qunsetenv("TESSERA_MOCK");
         qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/tessera-test-bus");

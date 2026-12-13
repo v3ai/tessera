@@ -1,0 +1,72 @@
+# One test on Ubuntu arm64 under a debugger, for a crash the package build (images.yml) shows and a
+# developer machine doesn't: builds only what the test needs and prints every thread's stack.
+#   gh workflow run debug-test.yml -f build="apps/browser/all" -f test='^app\.browser\.tst_webengine$'
+name: debug-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: ninja targets the test needs
+        required: true
+      test:
+        description: ctest name (regular expression)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    container:
+      image: ubuntu:26.04
+      options: --init --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      BUILD: ${{ inputs.build }}
+      TEST: ${{ inputs.test }}
+    steps:
+      - run: |
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git dpkg-dev gdb
+      - uses: actions/checkout@v4
+      - name: Install the build dependencies
+        # the package's own list
+        run: apt-get build-dep -y --no-install-recommends ./packaging/deb/tessera
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DTESSERA_BUILD_TESTS=ON -DTESSERA_BROWSER_WEBENGINE=ON > configure.log || { tail -50 configure.log; exit 1; }
+          set -f
+          # shellcheck disable=SC2086
+          ninja -C build $BUILD | tail -5
+      - name: Run
+        run: |
+          sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+          useradd -m tester
+          chown -R tester: build
+          cat > /tmp/run.sh <<'EOF'
+          export XDG_RUNTIME_DIR=$(mktemp -d) LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 QT_QPA_PLATFORM=offscreen
+          ctest --test-dir build --output-on-failure --timeout 300 -R "$TEST" && exit 0
+          ctest --test-dir build -N -V -R "$TEST" | grep -oE 'Test command: .*' | sed 's/Test command: //' > /tmp/cmd
+          ctest --test-dir build --show-only=json-v1 -R "$TEST" > /tmp/test.json
+          python3 - > /tmp/env.sh <<'PY'
+          import json, shlex
+          for t in json.load(open("/tmp/test.json"))["tests"]:
+              for p in t["properties"]:
+                  if p["name"] == "ENVIRONMENT":
+                      for v in p["value"]:
+                          print("export", shlex.quote(v))
+                  if p["name"] == "WORKING_DIRECTORY":
+                      print("cd", shlex.quote(p["value"]))
+          PY
+          . /tmp/env.sh
+          export DEBUGINFOD_URLS=https://debuginfod.ubuntu.com
+          eval "timeout 1200 gdb -q -batch -ex 'set pagination off' -ex 'set debuginfod enabled on' \
+            -ex run -ex bt -ex 'info registers' -ex 'x/6i \$pc-12' -ex 'thread apply all bt 25' --args $(cat /tmp/cmd)"
+          exit 1
+          EOF
+          runuser -u tester --preserve-environment -- env HOME=/home/tester bash /tmp/run.sh
