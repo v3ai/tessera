@@ -32,7 +32,7 @@ if(_browser_have_engine)
     set(_browser_libs LIBS Qt6::DBus Qt6::Network Qt6::Test Qt6::WebEngineQuick)
 else()
     message(STATUS "browser: QtWebEngine not found - building the placeholder engine (mock pages only)")
-    list(FILTER _browser_qml EXCLUDE REGEX "qml/(WebPane|WebProfiles)\\.qml$")
+    list(FILTER _browser_qml EXCLUDE REGEX "qml/(WebPage|WebPane|WebProfiles)\\.qml$")
 endif()
 
 tessera_add_app(

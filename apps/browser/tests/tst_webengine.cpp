@@ -109,7 +109,8 @@ private Q_SLOTS:
 
         const bool loaded = QTest::qWaitFor([&] { return invoke("loadedCount").toInt() == 3; }, scaled(60000));
 
-        // More tabs after start, and closing one.
+        // More tabs after start, and closing one right after its page loaded, while the reader's
+        // runJavaScript() is still out: the result must not reach a tab without a QML engine.
         invoke("addTab", {false, page("tab-four")});
         invoke("removeTab", {0});
         QCOMPARE(invoke("tabCount").toInt(), 3);

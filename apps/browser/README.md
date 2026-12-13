@@ -182,7 +182,7 @@ win, and `--enable-features` lists are merged. Both profiles send a mobile user 
 engine's desktop agent. Both engines implement the same contract, documented at the top of
 `PageView.qml` (navigation, progress, scroll, find, zoom, desktop mode, history lists, reader HTML,
 certificate / permission requests). Everything above them is exercised by the tests. The
-development host has no QtWebEngine, so `WebPane.qml` / `WebProfiles.qml` are not compiled there;
+development host has no QtWebEngine, so `WebPane.qml` / `WebPage.qml` / `WebProfiles.qml` are not compiled there;
 `tst_webengine.cpp` exercises them wherever the app is built with QtWebEngine (the package build's
 check), and they were checked against the phone's QtWebEngine 6.14 (aarch64, under qemu-user).
 
@@ -225,7 +225,7 @@ qml/TabOverview.qml   qml/TabCard.qml   qml/SuggestionList.qml   qml/FindBar.qml
 qml/LibrarySheet.qml  qml/LibraryList.qml  qml/LibrarySwipe.qml (local SwipeActions fix)
 qml/PageMenu.qml      qml/ReaderView.qml  qml/ReaderAppearance.qml  qml/CertificateWarning.qml
 qml/Toast.qml  qml/StartPage.qml  qml/PillLabel.qml  qml/ToolButton.qml  qml/Glyphs.js (original)
-qml/WebPane.qml, WebProfiles.qml   QtWebEngine only
+qml/WebPane.qml, WebPage.qml, WebProfiles.qml   QtWebEngine only
 qml/PageView.qml, MockSite.js      mock web / placeholder
 ```
 

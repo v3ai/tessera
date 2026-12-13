@@ -7,8 +7,8 @@
 // pull down Notification / Control Center), so a page's own top bar (a site's search field)
 // must not sit under it. The strip there has the app background, as the status bar style expects.
 //
-// The WebEngineView is created only once this tab's profile exists, with the profile passed as an
-// initial property, and its profile never changes afterwards. A view declared statically with
+// The WebEngineView (WebPage.qml) is created only once this tab's profile exists, with the profile
+// passed as an initial property, and its profile never changes afterwards. A view declared statically with
 // `profile: profiles ? ... : null` crashed QtWebEngine 6.14 in QQuickWebEngineView::setProfile:
 // its `settings.*` group initialised the default profile, then the binding handed it null.
 // A load() made before the view exists is kept and replayed.
@@ -36,7 +36,7 @@ Item {
     function _ensureView() {
         if (view || !profile)
             return
-        view = viewComponent.createObject(root, { profile: profile })
+        view = profiles.createPage(root, profile)
         BrowserEnv.trace("view-created")
         if (_pendingUrl !== "") {
             const u = _pendingUrl
@@ -143,106 +143,7 @@ Item {
         if (view.lifecycleState !== want && view.lifecycleState !== WebEngineView.LifecycleState.Discarded)
             view.lifecycleState = want
     }
-    Timer {
-        id: dumpTimer
-        interval: 2500                           // chrome:// pages fill themselves in after the load
-        onTriggered: if (root.view) root.view.runJavaScript(
-            "(function(){var t='';var w=function(n){if(n.shadowRoot)w(n.shadowRoot);for(var c=n.firstChild;c;c=c.nextSibling)"
-            + "{if(c.nodeType===3)t+=c.nodeValue;else if(c.nodeType===1&&c.tagName!=='STYLE'&&c.tagName!=='SCRIPT'){w(c);"
-            + "if(/^(DIV|LI|TR|H[1-6]|P|BR)$/.test(c.tagName))t+='\\n'}}};w(document.body);"
-            + "return t.replace(/[ \\t]+/g,' ').replace(/\\n\\s*/g,'\\n').slice(0,6000)})()",
-            WebEngineScript.ApplicationWorld, function (text) { BrowserEnv.trace("text\n" + text) })
-    }
-    // Trace mode: the page's own paint times (first paint, first contentful paint), on our clock.
-    function _tracePaint(v) {
-        v.runJavaScript("(function(){var p=performance.getEntriesByType('paint'),o={origin:performance.timeOrigin};"
-                        + "for(var i=0;i<p.length;i++)o[p[i].name]=p[i].startTime;return JSON.stringify(o)})()",
-                        WebEngineScript.ApplicationWorld, function (json) {
-            const o = JSON.parse(json || "{}")
-            if (o["first-contentful-paint"] === undefined) {
-                Qt.callLater(root._tracePaint, v)
-                return
-            }
-            BrowserEnv.traceAt("first-paint", o.origin + o["first-paint"])
-            BrowserEnv.traceAt("first-contentful-paint", o.origin + o["first-contentful-paint"])
-            BrowserEnv.traceScenario(v)
-        })
-    }
     function goForward() { if (view) view.goForward() }
-
-    Component {
-        id: viewComponent
-        // `profile` arrives as an initial property (createObject), before the view completes.
-        WebEngineView {
-            id: view
-            objectName: "webEngineView"
-            z: -1                                // under the pull-to-refresh indicator
-            anchors.fill: parent
-            anchors.topMargin: root.topInset
-            anchors.bottomMargin: root.bottomInset
-            zoomFactor: root.zoomFactor
-
-            // Not as `settings.x: ...` group properties: those are applied while the view is built
-            // and initialise the default profile before ours is in place.
-            Component.onCompleted: {
-                settings.javascriptCanOpenWindows = false
-                settings.fullScreenSupportEnabled = false
-                settings.pluginsEnabled = false
-            }
-
-            onFindTextFinished: (result) => {
-                root.findMatches = result.numberOfMatches
-                root.findCurrent = result.activeMatch
-            }
-            onLoadingChanged: (info) => {
-                if (info.status === WebEngineView.LoadStartedStatus) {
-                    root.article = null
-                    BrowserEnv.trace("load-started")
-                } else if (info.status === WebEngineView.LoadSucceededStatus) {
-                    if (BrowserEnv.tracing) {
-                        BrowserEnv.trace("load-finished")
-                        root._tracePaint(view)
-                        // TESSERA_BROWSER_TRACE=2: also the page's text, e.g. of chrome://gpu, to
-                        // read the engine's own GPU report on a phone without a keyboard.
-                        if (BrowserEnv.traceLevel >= 2)
-                            dumpTimer.restart()
-                    }
-                    root.loadFinished(view.url.toString(), view.title)
-                    // Reader detection: read the markup in an isolated world (page scripts cannot see
-                    // or change this call) and extract natively.
-                    const u = view.url.toString()
-                    view.runJavaScript("document.documentElement.outerHTML", WebEngineScript.ApplicationWorld, function (html) {
-                        if (view.url.toString() === u && typeof html === "string")
-                            root.article = ReaderExtractor.extract(html, u)
-                    })
-                }
-            }
-            onNewWindowRequested: (request) => root.newTabRequested(request.requestedUrl.toString())
-            onCertificateError: (error) => {
-                // Keep the request open while the interstitial asks (defer), then accept or reject it.
-                error.defer()
-                root.certificateError({
-                    host: UrlUtil.displayHost(error.url.toString()) || error.url.toString(),
-                    url: error.url.toString(),
-                    description: error.description,
-                    overridable: error.overridable,
-                    accept: function () { error.acceptCertificate() },
-                    reject: function () { error.rejectCertificate() }
-                })
-            }
-            onNavigationRequested: (request) => {
-                const u = request.url.toString()
-                if (!BrowserEnv.isExternalScheme(u))
-                    return
-                if (typeof request.reject === "function")
-                    request.reject()
-                else
-                    request.action = WebEngineNavigationRequest.IgnoreRequest
-                root.externalUrlRequested(u)
-            }
-            onFullScreenRequested: (request) => request.reject()
-        }
-    }
 
     function _kindOfFeature(feature) {
         switch (feature) {
