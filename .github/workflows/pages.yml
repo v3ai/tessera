@@ -7,8 +7,10 @@
 # one deploy at a time, each starting from the other's result. No live apt/ yet is fine.
 name: pages
 
-# By hand only for now: the site in the tree describes the Ubuntu images, and the newest release
-# does not have them yet. After the first release on the new base run this, and
+# The phones, the install steps and the linked guides are those of the newest release, because that
+# is what people download; the pages themselves are this tree's.
+#
+# By hand only for now, until the first release on Ubuntu (its pages need other text: TODO.md). Then
 # put the push trigger back: branches main; paths site/**, scripts/site-build.py,
 # scripts/devices-matrix.py, packaging/devices/**, packaging/branding/**, docs/screens/**,
 # docs/INSTALL-FP4.md, this file.
@@ -34,10 +36,20 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          path: _release
       - name: Build
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           python3 scripts/site-build.py --check
-          python3 scripts/site-build.py --out _site \
+          python3 scripts/site-build.py --out _site --release _release "$TAG" \
             --mirror-apt "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/apt"
       - uses: actions/upload-pages-artifact@v3
         with:

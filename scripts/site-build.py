@@ -26,6 +26,7 @@ import importlib.util
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -207,12 +208,27 @@ def mirror_apt(url, dest):
     return True
 
 
+def use_release(out, tree, tag):
+    """The pages describe what can be downloaded: data/ and the links to docs/ come from the release."""
+    with tempfile.TemporaryDirectory() as tmp:
+        built = Path(tmp) / "site"
+        subprocess.run([sys.executable, str(tree / "scripts/site-build.py"), "--out", str(built)], check=True)
+        for name in ("devices.json", "flash.json"):
+            shutil.copy2(built / "data" / name, out / "data" / name)
+    for page in [*out.glob("*.html"), *out.glob("js/*.js")]:
+        text = page.read_text()
+        page.write_text(text.replace("/blob/main/", f"/blob/{tag}/"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--apt", help="apt repository directory to include as apt/")
     g.add_argument("--mirror-apt", help="URL of the live apt repository to copy into apt/")
+    ap.add_argument("--release", nargs=2, metavar=("DIR", "TAG"),
+                    help="source tree of the release people download: the phones, the install steps "
+                         "and the guides the pages link to are that release's, not this tree's")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     if not a.out and not a.check:
@@ -246,6 +262,8 @@ def main():
     (out / "data").mkdir(exist_ok=True)
     (out / "data/devices.json").write_text(json.dumps({"devices": devices}, indent=1) + "\n")
     (out / "data/flash.json").write_text(json.dumps({"devices": plans, "manual": manual}, indent=1) + "\n")
+    if a.release:
+        use_release(out, Path(a.release[0]), a.release[1])
     for src, dst in IMAGES.items():
         (out / dst).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / src, out / dst)

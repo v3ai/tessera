@@ -104,7 +104,7 @@ function choosePhone() {
     }
     const p = state.plan;
     $("plan-note").replaceChildren(...(p.tested ? [] : [note("warn",
-        `Nobody has installed this image on a ${state.name} yet: Vera's Ubuntu images have not been started on a real phone. `,
+        `Nobody has reported installing Vera on a ${state.name} yet. `,
         "A phone that still starts in fastboot mode can be flashed again, but you may be the first: if it doesn't start, the ",
         el("a", { href: "https://github.com/v3ai/tessera/blob/main/docs/INSTALL.md#if-the-phone-comes-back-to-fastboot", text: "install guide" }),
         " says what to try, and a ",

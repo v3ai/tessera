@@ -30,7 +30,9 @@ Last updated 2026-12-13.
   1. `gh repo rename vera -R v3ai/tessera`; never create another repository named `tessera`.
   2. Replace `v3ai/tessera` and `v3ai.github.io/tessera` in the tree (`git grep`: README, docs,
      `site/`, `site/js/release.js` `REPO`, `packaging/apt/vera.sources`, the phone package).
-  3. Deploy the website (`pages.yml`) and try the web installer at `v3ai.github.io/vera/`.
+  3. Update the website's text: "Not Android" (built on Ubuntu 26.04, `apt` updates it, a new Vera
+     is flashed) and "Phones" (which phones have an image, what is untested). Put the push trigger
+     back in `pages.yml`, deploy it and try the web installer at `v3ai.github.io/vera/`.
   4. New public repository `v3ai.github.io` with pages under `tessera/` that forward to the new
      address (`index.html`, `flash.html`).
   Package, program and D-Bus names stay `tessera`.

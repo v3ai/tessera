@@ -55,7 +55,7 @@ table { border-collapse: collapse; width: 100%; font-size: 16px; margin-top: 16p
 th, td { text-align: left; vertical-align: top; padding: 6px 16px 6px 0; border-bottom: 1px solid var(--rule); }
 td + td { color: var(--grey); }
 #phone-images { margin: 0 0 1em; border-top: 1px solid var(--ink); }
-#phone-images td { color: inherit; padding-block: 12px; border-color: var(--ink); }
+#phone-images td { color: inherit; padding-block: 10px; }
 #phone-images td:first-child { font-size: 18px; font-weight: 700; }
 #phone-images td:nth-child(2) a { display: block; }
 #phone-images td:last-child { text-align: right; padding-right: 0; }
