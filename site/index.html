@@ -4,34 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vera</title>
-<meta name="description" content="Vera is a phone interface for Linux: lock screen, home screen, apps and an on-device voice assistant, on Ubuntu. Free software.">
+<meta name="description" content="Vera is a complete operating system for your phone, built on Linux instead of Android. Free software.">
 <meta property="og:title" content="Vera">
-<meta property="og:description" content="A phone interface for Linux.">
-<meta property="og:image" content="img/hero.png">
+<meta property="og:description" content="A complete operating system for your phone.">
+<meta property="og:image" content="img/phones.png">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
-<header>
+<header><div>
   <a class="name" href="./">Vera</a>
   <nav>
     <a href="./#phones">Phones</a>
     <a href="flash.html">Install</a>
     <a href="https://github.com/v3ai/tessera">Source</a>
   </nav>
-</header>
+</div></header>
 
 <main>
   <div class="intro">
-    <h1>Vera is a phone interface for Linux.</h1>
-    <p>It replaces Android on the phone with Ubuntu, and gives it a lock screen, a home screen,
-      everyday apps and a voice assistant that runs on the phone itself. There is no account to make.</p>
+    <h1>A complete operating system for your phone.</h1>
+    <p>Vera is everything from the lock screen to the apps, with a voice assistant that runs on the
+      phone itself. There is no account to make.</p>
     <p><a href="flash.html">Install it from your browser</a></p>
     <p class="small" id="release-line"></p>
   </div>
 
-  <div class="band" tabindex="0" role="group" aria-label="Screenshots">
-    <img src="img/hero.png" alt="Five phones running Vera: lock screen, home screen, Control Center, Settings and Weather" width="2984" height="1150">
+  <div class="pictures" tabindex="0" role="group" aria-label="Screenshots">
+    <img src="img/phones.png" alt="Four phones running Vera: lock screen, home screen, Control Center and Weather" width="2320" height="1102">
   </div>
 
   <section>
@@ -62,10 +62,12 @@
   </section>
 
   <section>
-    <h2>System</h2>
+    <h2>Not Android</h2>
     <div>
-      <p>Ubuntu 26.04 with a kernel built for the phone. <code>apt</code> keeps Ubuntu up to date. A new
-        version of Vera is installed by flashing it again, which erases the phone.</p>
+      <p>Vera is not based on Android in any form, and Android apps do not run on it. Underneath is
+        Ubuntu 26.04, with a Linux kernel built for the phone.</p>
+      <p><code>apt</code> keeps Ubuntu up to date. A new version of Vera is installed by flashing it
+        again, which erases the phone.</p>
     </div>
   </section>
 
@@ -99,10 +101,10 @@
   </section>
 </main>
 
-<footer>
+<footer><div>
   <p>Free software, GPL-3.0-or-later. Not affiliated with any phone maker.</p>
   <p><a href="https://github.com/v3ai/tessera/releases">Releases</a> <a href="https://github.com/v3ai/tessera/issues">Report a problem</a></p>
-</footer>
+</div></footer>
 <script type="module" src="js/home.js"></script>
 </body>
 </html>

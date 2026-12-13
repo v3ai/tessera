@@ -1,15 +1,11 @@
-/* Vera website. Black on white (white on black in dark mode), one typeface, no decoration:
-   the pictures are the only colour. */
+/* Vera website. Black on white, one typeface, no decoration: the pictures are the only colour. */
 :root {
     --paper: #fff;
     --ink: #000;
     --grey: #666;
     --rule: #ccc;
     --mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
-    color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-    :root { --paper: #000; --ink: #fff; --grey: #999; --rule: #444; }
+    color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -21,7 +17,7 @@ body {
     font: 18px/1.5 "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
 }
 
-header, main > :not(.band), footer { max-width: 1000px; margin-inline: auto; padding-inline: 24px; }
+header > div, main > *, footer > div { max-width: 1000px; margin-inline: auto; padding-inline: 24px; }
 
 a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
@@ -31,25 +27,25 @@ p:last-child { margin-bottom: 0; }
 code, pre { font-family: var(--mono); font-size: 0.88em; overflow-wrap: anywhere; }
 .small { color: var(--grey); font-size: 15px; min-height: 1.5em; }
 
-header { display: flex; justify-content: space-between; align-items: baseline; padding-block: 28px; }
+header { border-bottom: 1px solid var(--ink); }
+header > div { display: flex; justify-content: space-between; align-items: baseline; padding-block: 20px; }
 .name { font-size: 22px; font-weight: 700; text-decoration: none; }
 nav { display: flex; gap: 24px; font-size: 16px; }
 nav a { text-decoration: none; }
 nav a:hover, nav a[aria-current] { text-decoration: underline; }
 
 /* Home */
-.intro { padding-block: 72px 64px; }
+.intro { padding-block: 72px 56px; }
 h1 { font-size: clamp(34px, 5.4vw, 56px); font-weight: 700; line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 28px; max-width: 14em; text-wrap: balance; }
 .intro p { max-width: 34em; }
 
-/* The phones stand on black in both modes: that is how the screenshots were made. On a narrow
-   screen the row scrolls sideways instead of shrinking to stamps. */
-.band { background: #000; overflow-x: auto; }
-.band img { display: block; width: 100%; min-width: 1000px; max-width: 1500px; height: auto; margin-inline: auto; padding-block: 32px; }
+/* On a narrow screen the row scrolls sideways instead of shrinking to stamps. */
+.pictures { overflow-x: auto; }
+.pictures img { display: block; width: 100%; min-width: 760px; height: auto; }
 
 section { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 40px; padding-block: 40px; }
 section + section { padding-top: 0; }
-.band + section { padding-top: 72px; }
+.pictures + section { padding-top: 72px; }
 h2 { font-size: 18px; font-weight: 700; line-height: 1.5; margin: 0; }
 section > div { max-width: 34em; }
 
@@ -69,7 +65,8 @@ input[type="search"], select {
 }
 input[type="search"] { margin-top: 16px; }
 
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; margin-top: 56px; padding-block: 28px 48px; font-size: 15px; color: var(--grey); }
+footer { border-top: 1px solid var(--ink); margin-top: 56px; font-size: 15px; }
+footer > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; padding-block: 24px 40px; }
 footer p { margin: 0; }
 footer p a + a { margin-left: 20px; }
 
@@ -78,7 +75,7 @@ footer p a + a { margin-left: 20px; }
     nav { gap: 18px; }
     .intro { padding-block: 40px 48px; }
     section { grid-template-columns: minmax(0, 1fr); padding-block: 28px; }
-    .band + section { padding-top: 48px; }
+    .pictures + section { padding-top: 48px; }
 }
 
 /* Installer */

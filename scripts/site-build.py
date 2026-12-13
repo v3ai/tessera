@@ -36,7 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Images the pages show, copied from where the project keeps them.
 IMAGES = {
-    "docs/screens/hero.png": "img/hero.png",
+    "docs/screens/phones.png": "img/phones.png",
     "docs/screens/shell-home.png": "img/shell-home.png",
     "docs/screens/shell-lock.png": "img/shell-lock.png",
     "docs/screens/shell-controlcenter.png": "img/shell-controlcenter.png",
