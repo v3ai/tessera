@@ -4,7 +4,7 @@
 # Run ON THE PHONE as the normal user (over ssh or in the Bash app):
 #     sh vera-report.sh [label]
 # Writes /tmp/vera-report-<label>-<time>/ and a .tar.gz of it, prints the path.
-# Read-only: changes nothing on the phone. Uses doas/sudo only if they work without a password
+# Read-only: changes nothing on the phone. Uses sudo only if it works without a password
 # prompt (dmesg, kernel GPU files); everything else runs as the user.
 #
 # Private data: Wi-Fi names, phone numbers, contacts and the passcode record are NOT collected;
@@ -20,8 +20,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # run <file> <command...>: output and errors into <file>, never fail the script
 run() { f=$1; shift; { echo "\$ $*"; "$@"; echo "[exit $?]"; } >>"$f" 2>&1; }
 root() {
-    if have doas && doas -n true 2>/dev/null; then doas -n "$@"
-    elif have sudo && sudo -n true 2>/dev/null; then sudo -n "$@"
+    if have sudo && sudo -n true 2>/dev/null; then sudo -n "$@"
     else "$@"; fi
 }
 
@@ -33,8 +32,9 @@ run system.txt uname -a
 run system.txt cat /etc/os-release
 run system.txt uptime
 run system.txt cat /proc/cmdline
-if have apk; then
-    apk info -v 2>/dev/null | grep -E '^(tessera|postmarketos-ui-tessera|linux-|qt6-qtbase|qt6-qtdeclarative|qt6-qtwayland|mesa|libcamera|pipewire|wireplumber|gstreamer|gst-plugins|feedbackd|modemmanager|networkmanager)' \
+if have dpkg-query; then
+    dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 2>/dev/null \
+        | awk '$1 == "ii" && $2 ~ /^(tessera|vera-|linux-image|libqt6core6|qml6-module-qtquick$|mesa|libcamera|pipewire|wireplumber|gstreamer1|feedbackd|modemmanager|network-manager)/ { print $2 "=" $3 }' \
         | sort > packages.txt
 fi
 

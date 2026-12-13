@@ -14,7 +14,7 @@ Everything below the line is written to the agent.
 
 ## Your job
 
-You are testing **Vera**, a phone OS (Qt 6 / QML Wayland compositor "Tessera" on postmarketOS),
+You are testing **Vera**, a phone OS (Qt 6 / QML Wayland compositor "Tessera" on Ubuntu 26.04),
 on a real **Fairphone 4**. The developers could only test on a desktop. Your report is what tells them
 how the phone really behaves. Your goals:
 
@@ -34,8 +34,8 @@ wait for their answer, and keep it friendly. Number the steps, and ask yes/no or
 - **Exceptions:**
   - You may change Vera's own settings in `~/.config/tessera/settings.json` (see "Settings"). Write down the
     original values and put them back at the end.
-  - You may install the small debugging packages listed below with `apk add`. Ask the person first and
-    use `doas`/`sudo` only then.
+  - You may install the small debugging packages listed below with `apt install`. Ask the person first and
+    use `sudo` only then.
 - **Privacy:** never put Wi-Fi names, phone numbers, contacts, messages, photos or the passcode into
   the report. `vera-report.sh` already leaves those out; check anything else you paste.
 - Keep the phone plugged in to a charger or the computer. Long tests drain the battery.
@@ -46,7 +46,7 @@ wait for their answer, and keep it friendly. Number the steps, and ask yes/no or
 ## 1. Connect
 
 1. Connect the phone to the computer with a USB-C data cable. The phone should be unlocked.
-2. postmarketOS brings up USB networking: the computer gets a new network interface with an
+2. The phone brings up USB networking: the computer gets a new network interface with an
    address in `172.16.42.x`, and the phone is at **172.16.42.1**:
    ```sh
    ssh user@172.16.42.1
@@ -56,17 +56,18 @@ wait for their answer, and keep it friendly. Number the steps, and ask yes/no or
 3. If there's no USB network:
    - **Check the computer:** run `ip addr`. A new `usb0` or `enx...` interface should appear when the cable is plugged in.
      If it has no address, run `sudo dhclient <iface>` or `sudo ip addr add 172.16.42.2/24 dev <iface>`.
-   - **Fall back to Wi-Fi:** have the person open the **Bash** app on the phone and run `ip -4 addr show wlan0`.
-     Then `ssh user@<that address>` from the computer, on the same network.
+   - **No Wi-Fi fallback:** SSH is reachable over USB only (the phone's firewall blocks the rest).
+     Without USB networking, have the person open the **Bash** app on the phone and run the
+     commands there.
 4. Copy your key over so you aren't asked again: `ssh-copy-id user@172.16.42.1`.
 5. Check what you're talking to:
    ```sh
-   ssh user@172.16.42.1 'cat /etc/os-release; apk info -v | grep -E "^(tessera|postmarketos-ui-tessera)-[0-9]"; uptime'
+   ssh user@172.16.42.1 'cat /etc/os-release; dpkg-query -W tessera tessera-phone; uptime'
    ```
    Record the Vera version, from the `tessera` package and the release notes the person flashed.
 6. Optional debugging tools. Ask before installing:
    ```sh
-   doas apk add libinput-tools evtest jq python3 htop
+   sudo apt install libinput-tools evtest jq python3 htop
    ```
    `libinput debug-events` and `evtest` show raw touch reports: coordinates, rate, and where a swipe from the
    bezel is first seen.
@@ -190,7 +191,7 @@ Also record:
 - whether frequencies hit their maximum (`scaling_cur_freq`, devfreq `cur_freq`).
 
 ### 4.3 Swipe from the bottom (home gesture)
-Turn Show Touches on. Optionally run `doas libinput debug-events --show-keycodes` (or `evtest`
+Turn Show Touches on. Optionally run `sudo libinput debug-events --show-keycodes` (or `evtest`
 on the touchscreen) in a second SSH session, to log raw touch coordinates and the report rate. Ask
 the person to do each kind of swipe 10 times from inside an app (Notes), and count how many work:
 
@@ -289,7 +290,7 @@ reload it?
 
 ### 4.10 Checks for 0.7.0 (fixes for issues #9–#21)
 
-**First:** confirm `apk info -v tessera` shows 0.7.0 and Settings › General › About shows "Vera version 0.7.0".
+**First:** confirm `dpkg-query -W tessera` shows 0.7.0 and Settings › General › About shows "Vera version 0.7.0".
 
 **Smoothness.** Re-run the #20 page-flip measurements (same injected gestures, overlay off, 10× each) and put the table next to the one in #20:
 - launch Settings and Notes, then go home (#16, #17);

@@ -47,8 +47,8 @@ void printJson(const QJsonObject &o)
 }
 
 // Environment for the app: APPDIR as AppRun scripts expect; no APPIMAGE (apps that see it
-// integrate or update themselves); none of the shell's library and plugin paths (they point at
-// musl / Qt builds the app cannot load); Wayland first for Electron.
+// integrate or update themselves); none of the shell's library and plugin paths (the app brings
+// its own Qt, GTK or GStreamer and must not load the shell's); Wayland first for Electron.
 void prepareEnvironment(const QString &appDir, const QString &name)
 {
     qputenv("APPDIR", appDir.toUtf8());
@@ -63,8 +63,8 @@ void prepareEnvironment(const QString &appDir, const QString &name)
         qputenv("ELECTRON_OZONE_PLATFORM_HINT", "auto");
 }
 
-// The runtime has no generated locales (only glibc's built-in C.UTF-8): a locale it lacks would
-// make the app fall back to plain ASCII "C". Keep the phone's locale when the runtime has it.
+// A sandbox runtime has no generated locales (only glibc's built-in C.UTF-8): a locale it lacks
+// would make the app fall back to plain ASCII "C". Keep the phone's locale when the runtime has it.
 bool runtimeHasLocale(const QString &runtime, const QString &name)
 {
     if (name.isEmpty() || name == QLatin1String("C") || name == QLatin1String("POSIX")

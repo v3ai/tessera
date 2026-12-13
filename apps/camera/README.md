@@ -178,10 +178,9 @@ Camera app first: a second client gets "already in use".
 
 ```sh
 # 1. versions and packages
-apk info -v | grep -E '^(libcamera|linux-postmarketos|gst-plugins-base|gstreamer|pipewire|qt6-qtmultimedia|tessera-app-camera)-[0-9]'
-apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools pipewire-spa-libcamera
-ls /usr/lib/libcamera/ipa /usr/lib/libcamera 2>&1 | head -20
-ls /usr/share/libcamera/ipa/softisp /etc/libcamera/ipa/softisp 2>&1
+dpkg-query -W 'libcamera*' 'linux-image-*' 'gstreamer1.0-plugins-base' 'gstreamer1.0-libcamera' 'pipewire-libcamera' 'libqt6multimedia6' 'tessera-app-camera'
+ls /usr/lib/aarch64-linux-gnu/libcamera /usr/lib/aarch64-linux-gnu/libcamera/ipa 2>&1 | head -20
+ls /usr/share/libcamera/ipa/simple /etc/libcamera/ipa/simple 2>&1
 # 2. what libcamera sees, and its own log of the software ISP / tuning file
 cam -l
 LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=5 --file=/tmp/f-#.bin 2>&1 | grep -i -E 'tuning|helper|ipa|softwareisp|debayer|gpu|egl|format|error|warn' | head -40
@@ -217,8 +216,8 @@ What the answers tell:
   libcamerasrc refused, and libcamera's reason in `camera-libcamera.log`.
 
 Experiments worth one line each (set in the Bash app, then start `tessera-app-camera` there):
-`LIBCAMERA_SOFTISP_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
-then `/etc/libcamera/ipa/softisp/<sensor>.yaml`, then `/usr/share/libcamera/ipa/softisp/`, then
+`LIBCAMERA_SIMPLE_TUNING_FILE=/path/x.yaml` (libcamera reads `LIBCAMERA_<IPA name>_TUNING_FILE`,
+then `/etc/libcamera/ipa/simple/<sensor>.yaml`, then `/usr/share/libcamera/ipa/simple/`, then
 `uncalibrated.yaml`) and `LIBCAMERA_LOG_LEVELS='*:DEBUG'`.
 
 ### Measuring: fp4-camera-bench.sh
@@ -252,7 +251,7 @@ beside it (`results.txt` has all numbers as `key=value`):
 Knobs: `CAMS="1 2"`, `DUR=8` (seconds per frame rate run), `CONV_FRAMES=60`, `SKIP_APP=1`,
 `GREYCARD=1` (judges G/R and G/B). Targets ("good"): first frame under 1.5 s, at least 24 fps,
 stable within 10 frames, G/R and G/B between 0.8 and 1.25 on a grey card after AWB. On the phone it
-needs only busybox, `cam` and `gst-launch-1.0` (python3 is not used); the frame rate needs
+needs only coreutils or busybox, `cam` and `gst-launch-1.0` (python3 is not used); the frame rate needs
 `fpsdisplaysink` (gst-plugins-bad), otherwise it falls back to `cam`'s own frame rate.
 
 ### Calibrating: fp4-camera-calibrate.sh and analyze_raw.py
@@ -301,24 +300,28 @@ IMX576 (CSIPHY 3). They work as: sensor driver + CAMSS for SM6350/SM7225 + CCI i
 libcamera's `simple` pipeline handler with the software ISP on top, then `libcamerasrc` (this app),
 libcamera directly (`tessera-faced`) or PipeWire.
 
-**The kernel comes from postmarketOS as is; libcamera is pmaports' 0.8.0 rebuilt with two
-Tessera patches and two tuning files** (`packaging/pmos/libcamera/`, below). (An earlier version of
-this note said the kernel support was missing. It is missing in *mainline*; the device kernel is
-the FP4 mainlining tree itself.)
+**The kernel is Vera's own build of the FP4 mainlining tree (`packaging/kernel/qcom-sm6350`);
+libcamera is Ubuntu's 0.7.0 rebuilt with three patches and tuning files**
+(`packaging/deb/libcamera/`, below). (An earlier version of this note said the kernel support was
+missing. It is missing in *mainline*; the device kernel is the FP4 mainlining tree itself.) The
+findings below were measured on an earlier image whose libcamera was 0.8.0, which names its
+software ISP module `softisp` (`simple` up to 0.7, which Ubuntu has); read `softisp` there as
+`simple` for the current images.
 
-* Kernel: `device-fairphone-fp4` depends on `linux-postmarketos-qcom-sm6350`, built from
-  https://github.com/sm6350-mainline/linux (tag `v7.3.0-sm6350` for 7.3.0-r0), the tree of the
+* Kernel: `vera-device-fairphone-fp4` depends on `linux-image-vera-qcom-sm6350`, built from
+  https://github.com/sm6350-mainline/linux (tag `v7.3.0-sm6350` for 7.3.0-1), the tree of the
   author of the upstream CAMSS SM6350 series. Its config has `CONFIG_VIDEO_QCOM_CAMSS=m`,
   `CONFIG_VIDEO_IMX582=m`, `CONFIG_VIDEO_IMX576=m`, `CONFIG_I2C_QCOM_CCI=y`, `CONFIG_SM_CAMCC_6350=y`,
   `CONFIG_UDMABUF=y`, and `sm7225-fairphone-fp4.dts` has the three sensors (with `orientation` and
   `rotation`: back 270, front 90), their regulators, EEPROMs, both CCI buses and the CAMSS ports.
-  `packaging/pmos/tests/fp4_camera_kernel_test.sh <kernel.apk> [libcamera apks]` checks a kernel
-  package for exactly these pieces (run on 7.3.0-r0: all found). Each sensor driver has one mode:
+  The kernel config is `packaging/kernel/qcom-sm6350/vera.config` on top of the tree's own; the
+  pieces above were checked in the 7.3.0 build the earlier images used. Each sensor driver has one mode:
   IMX582 4000x2256 10-bit Bayer (binned, 16:9), IMX576 2880x2156 (binned, 4:3). The focus motors
   are not driven (`lens-focus` is commented out in the device tree; no VCM driver is enabled for the DW9800W node,
   `CONFIG_VIDEO_DW9719` is off), there is no OIS and no flash control through the camera.
-* libcamera: pmaports carries `libcamera` 0.8.0 (`pkgver` 99990.8.0) with two software-ISP
-  patches (output size limits in tuning files, quad-Bayer layouts). `qcom-camss` is in the simple
+* libcamera: the measurements were made with 0.8.0 and two software-ISP patches (output size
+  limits in tuning files, quad-Bayer layouts); Ubuntu's 0.7.0 gets the output size patch from
+  `packaging/deb/libcamera/patches/` too. `qcom-camss` is in the simple
   pipeline handler's device list; the software ISP runs on the GPU (EGL) when it can and on the
   CPU otherwise (`EGL not available, falling back to CPU debayer` in the log). Its IPA module is
   called **`softisp`** in 0.8 (it was `simple` up to 0.7). libcamera 0.8 has no sensor helper,
@@ -380,9 +383,8 @@ https://patchew.org/linux/20260213-sm6350-camss-v3-0-30a845b0b7cc@fairphone.com 
 https://social.kernel.org/notice/AzZuJ4jgvWjoRMI568 (all three cameras with the software ISP, no
 autofocus, no OIS, untuned) ,
 https://fosdem.org/2026/events/attachments/ZNAAZX-mainline_kernel_for_fairphones_-_2026_update/slides/266938/fosdem_20_rsemaak.pdf ;
-the kernel config, device tree and driver sources named above were read from pmaports and the
-`v7.3.0-sm6350` tag, the modules and device tree from the built `linux-postmarketos-qcom-sm6350`
-package, libcamera from the v0.8.0 sources with the pmaports patches.
+the kernel config, device tree and driver sources named above were read from the
+`v7.3.0-sm6350` tag, libcamera from the v0.8.0 sources.
 
 ### Photo quality: where it is lost (reviewed December 2026)
 
@@ -406,33 +408,29 @@ copied from other sensors would trade one guess for another.
 
 ### Tuning the software ISP (Tessera's libcamera build)
 
-`packaging/pmos/libcamera/` is pmaports' `temp/libcamera` package (99990.8.0, its two patches and
-ten phone tuning files) plus, marked `Tessera:` in the APKBUILD:
+`packaging/deb/libcamera/` is Ubuntu's `libcamera` source package (0.7.0) plus its own patches
+(`patches/`) and twelve phone tuning files (`tuning/`). Ours:
 
-* `0003-libcamera-camera_sensor_properties-Add-IMX576-and-IM.patch`: static properties for both
+* `0002-libcamera-camera_sensor_properties-Add-IMX576-and-IM.patch`: static properties for both
   sensors: 0.8 µm pixels, no test patterns, sensor delays exposure 2 / gain 2 / blanking 3 frames
   (the drivers write exposure, gain and frame length in one grouped hold, as the IMX477 / IMX519 do).
-* `0004-ipa-libipa-camera_sensor_helper-Add-IMX576-and-IMX58.patch`: camera sensor helpers:
+* `0003-ipa-libipa-camera_sensor_helper-Add-IMX576-and-IMX58.patch`: camera sensor helpers:
   analogue gain = 1024 / (1024 - code) (the drivers' code range 0..978 is exactly that curve's
   x1..x22.26), black level 64 at 10 bits. With a helper the IPA uses libipa's mean-luminance AGC,
   which computes the exposure it needs and converges in a few frames, instead of the 10%-per-frame
   fallback. Both patches are written for upstream libcamera (they need the sender's
   `Signed-off-by:`); an earlier upstream attempt for the IMX582 (patchwork series 6099, August 2026)
-  stalled in review and is not merged in 0.9.
-* `imx582.yaml`, `imx576.yaml`: tuning files, installed by `libcamera-ipa` to
-  `/usr/share/libcamera/ipa/softisp/`, where pmaports puts its phone tuning files. Inside the
-  libcamera package no other package can own the same path; a separate package would fail to
-  install the day pmaports ships an `imx582.yaml` of its own, and `/etc/libcamera/ipa/softisp/` is
-  kept for local overrides. `pkgrel` is pmaports' + 100 so this build wins in the local repo;
-  `build-local.sh` builds it (only when that version is not built yet: bump `pkgrel` after a
-  change) and warns when pmaports' libcamera version moves on. The aarch64 build was checked
-  (`pmbootstrap build --arch aarch64 libcamera`: the IPA and `libcamera.so` contain both helpers and
-  properties entries, `libcamera-ipa` the two files). ctest `packaging.libcamera_tuning` parses both
-  files with the rules libcamera 0.8 applies and checks the patches and checksums.
+  stalled in review and is not merged upstream.
+* `imx582.yaml`, `imx576.yaml` (and the others in `tuning/`): tuning files, installed by
+  `libcamera-ipa` to `/usr/share/libcamera/ipa/simple/`. Inside the libcamera package no other
+  package can own the same path, and `/etc/libcamera/ipa/simple/` is kept for local overrides. The
+  version is Ubuntu's with a `vera` revision, so this build wins over Ubuntu's own (the apt pin
+  does the same for later updates). ctest `packaging.libcamera_tuning` parses the files with the
+  rules libcamera applies and checks that `prepare.sh` installs them and the patches.
 
-Lookup order for tuning files in libcamera 0.8 (`ipa_proxy.cpp`), first hit wins:
-`LIBCAMERA_SOFTISP_TUNING_FILE=<file>`, `$LIBCAMERA_IPA_CONFIG_PATH/softisp/<sensor>.yaml`,
-`/etc/libcamera/ipa/softisp/<sensor>.yaml`, `/usr/share/libcamera/ipa/softisp/<sensor>.yaml`, then
+Lookup order for tuning files in libcamera (`ipa_proxy.cpp`), first hit wins:
+`LIBCAMERA_SIMPLE_TUNING_FILE=<file>`, `$LIBCAMERA_IPA_CONFIG_PATH/simple/<sensor>.yaml`,
+`/etc/libcamera/ipa/simple/<sensor>.yaml`, `/usr/share/libcamera/ipa/simple/<sensor>.yaml`, then
 the same for `uncalibrated.yaml`. (`LIBCAMERA_SIMPLE_TUNING_FILE` and `.../ipa/simple/` are the
 names from libcamera 0.7 and earlier and do nothing on 0.8.)
 
@@ -457,13 +455,13 @@ share `imx582.yaml` (libcamera picks the file by sensor model only).
 **Check on the phone** (Camera app closed). Package and files:
 
 ```sh
-apk info -v | grep -E '^libcamera(-ipa)?-[0-9]'      # libcamera-99990.8.0-r101, libcamera-ipa-99990.8.0-r101
-ls /usr/share/libcamera/ipa/softisp/imx576.yaml /usr/share/libcamera/ipa/softisp/imx582.yaml
+dpkg-query -W libcamera-ipa 'libcamera0*'      # 0.7.0-1ubuntu2+vera1
+ls /usr/share/libcamera/ipa/simple/imx576.yaml /usr/share/libcamera/ipa/simple/imx582.yaml
 LIBCAMERA_LOG_LEVELS='*:INFO' cam -c1 --capture=40 --metadata 2>&1 \
   | grep -E 'tuning file|sensor helper|static properties|colourGains|offsets|ColourGains|AnalogueGain|ExposureTime|SensorBlackLevels' | head -60
 ```
 
-Expected: `INFO IPAProxy ipa_proxy.cpp:184 Using tuning file /usr/share/libcamera/ipa/softisp/imx582.yaml`
+Expected: `INFO IPAProxy ipa_proxy.cpp:184 Using tuning file /usr/share/libcamera/ipa/simple/imx582.yaml`
 (and `imx576.yaml` for the front camera, `cam -c<n>` per `cam -l`); **no** `Failed to create camera
 sensor helper`, `No static properties available`, `Failed to parse 'colourGains'` or `'offsets'`
 lines; per frame `SensorBlackLevels = [ 4096, 4096, 4096, 4096 ]`; `ColourGains` starting near
@@ -497,8 +495,8 @@ for what the IPA did:
 * **E. Lens shading** (later): a flat white diffuser over the lens at two colour temperatures,
   for the soft ISP's `Lsc`.
 
-Measured values replace the guessed ones in `packaging/pmos/libcamera/*.yaml` (then bump `pkgrel`
-and regenerate the APKBUILD's `sha512sums`; ctest `packaging.libcamera_tuning` checks both).
+Measured values replace the guessed ones in `packaging/deb/libcamera/tuning/*.yaml` (then bump the
+revision in `version`; ctest `packaging.libcamera_tuning` checks the files).
 Sources for this part: libcamera v0.8.0 (`src/ipa/softisp/`, `src/ipa/libipa/{agc,agc_msv,agc_mean_luminance,awb,awb_grey,ccm,camera_sensor_helper}.cpp`,
 `src/libcamera/ipa_proxy.cpp`, `src/libcamera/sensor/camera_sensor_properties.cpp`,
 `src/ipa/rpi/vc4/data/*.json`); the drivers `drivers/media/i2c/imx582.c` / `imx576.c` at

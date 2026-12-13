@@ -16,8 +16,8 @@ desktop entry, the icon and a foot configuration.
 | `assets/icon{,-dark,-tinted}.svg` | `hicolor/scalable/apps/org.tessera.Bash{,-dark,-tinted}.svg` | the icon, three appearances |
 | `xdg-override/applications/foot*.desktop` | `/usr/share/tessera/xdg-override/applications/` | NoDisplay copies of foot's launchers |
 
-Package: `tessera-app-bash` (depends on `bash`, `foot`, `font-dejavu`), pulled
-in by `postmarketos-ui-tessera`.
+Package: `tessera-app-bash` (depends on `bash`, `foot`, `fonts-dejavu-core`), pulled
+in by `tessera-phone`.
 
 ## How foot's launchers are hidden
 
@@ -29,7 +29,7 @@ in `/usr/share/applications`. Bash ships entries with the same desktop ids and
 directory exists). The shell's AppModel follows XDG precedence (the first data
 dir wins for a desktop id), so it lists Bash and none of foot's entries.
 foot's package is untouched; NoDisplay (not Hidden) keeps foot usable for
-anything that opens it by id. `apk del tessera-app-bash` brings the three
+anything that opens it by id. `sudo apt remove tessera-app-bash` brings the three
 launchers back.
 
 ## Window matching
@@ -65,7 +65,7 @@ tile; tinted: greys. No foot imagery, no third-party artwork. Glyph box 538 x
 
 ## Tests
 
-- `app.bash.launcher` (+ `app.bash.launcher_busybox`, the phone's shell):
+- `app.bash.launcher` (+ `app.bash.launcher_busybox`, a BusyBox shell, run when `busybox` is installed):
   `tests/launcher_test.sh` runs the launcher with a fake foot: app id, title,
   config, `bash -l` / `sh -l`, the user's config, the `[colors]` copy for old
   foot, missing foot (exit 127). With foot installed it also runs

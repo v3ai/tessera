@@ -33,7 +33,7 @@ if(TESSERA_BUILD_TESTS)
     add_test(NAME app.bash.launcher
              COMMAND sh "${_src}/tests/launcher_test.sh" "${_src}/tessera-app-bash" "${_src}/foot.ini")
     set_tests_properties(app.bash.launcher PROPERTIES LABELS "app;app.bash" TIMEOUT 60)
-    # The same under BusyBox ash, the phone's /bin/sh.
+    # The same under BusyBox ash, a shell with fewer features than bash or dash.
     find_program(TESSERA_BUSYBOX busybox)
     if(TESSERA_BUSYBOX)
         add_test(NAME app.bash.launcher_busybox

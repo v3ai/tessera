@@ -1,6 +1,6 @@
 // Android sparse images: the format `fastboot flash` sends in pieces of at most the
 // bootloader's max-download-size. fastboot.js splits a sparse image between chunks but never
-// inside one, and img2simg (pmbootstrap) writes one RAW chunk per run of used blocks, which can
+// inside one, and img2simg writes one RAW chunk per run of used blocks, which can
 // be larger than the bootloader accepts in one piece. rechunk() rewrites those RAW chunks as
 // several smaller ones. Nothing is copied: the result is a Blob of new headers and slices of
 // the original.

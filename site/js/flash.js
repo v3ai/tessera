@@ -10,10 +10,10 @@ const STEPS = ["step-phone", "step-ready", "step-files", "step-connect", "step-i
 const MAX_CHUNK = 64 * 1024 * 1024;
 
 const state = {
-    plans: {},      // pmbootstrap device -> install plan
-    manual: {},     // pmbootstrap device -> how it is installed instead (no plan)
+    plans: {},      // image name (devices.yaml) -> install plan
+    manual: {},     // image name -> how it is installed instead (no plan)
     phones: {},     // phone id (devices.yaml) -> {id, name, image}
-    device: "",     // pmbootstrap device of the chosen phone
+    device: "",     // image name of the chosen phone
     name: "",       // its name, for the page's text
     plan: null,
     images: null,   // findImages() result
@@ -76,7 +76,7 @@ async function loadPhones() {
         ...(web.length ? [el("optgroup", { label: "Install from this page" }, ...web)] : []),
         ...(other.length ? [el("optgroup", { label: "Install from the command line" }, ...other)] : []),
         el("option", { value: "other", text: "My phone is not listed" }));
-    // ?device= takes a phone id or a pmbootstrap device (older links: ?device=fairphone-fp4)
+    // ?device= takes a phone id or an image name
     const fromUrl = new URLSearchParams(location.search).get("device");
     const match = fromUrl && (state.phones[fromUrl] || phones.find((p) => p.image === fromUrl));
     if (match) {
@@ -104,9 +104,8 @@ function choosePhone() {
     }
     const p = state.plan;
     $("plan-note").replaceChildren(...(p.tested ? [] : [note("warn",
-        `Nobody has installed Vera on a ${state.name} with this page yet. The steps below are the ones `,
-        "postmarketOS's own installer uses for it, and a phone that still starts in fastboot mode can be ",
-        "flashed again, but you're the first: if it doesn't start, the ",
+        `Nobody has installed this image on a ${state.name} yet: Vera's Ubuntu images have not been started on a real phone. `,
+        "A phone that still starts in fastboot mode can be flashed again, but you may be the first: if it doesn't start, the ",
         el("a", { href: "https://github.com/v3ai/tessera/blob/main/docs/INSTALL.md#if-the-phone-comes-back-to-fastboot", text: "install guide" }),
         " says what to try, and a ",
         el("a", { href: "https://github.com/v3ai/tessera/issues/new?template=device-report.yml", text: "device report" }),

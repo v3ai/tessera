@@ -22,7 +22,7 @@
 //   shell scripts that write /sys/power/state or /proc/sysrq-trigger.
 // Program names are matched on their file name ("/usr/sbin/poweroff" is "poweroff") and, for a
 // symlink, on the file name of its target too. A link to busybox/toybox (sh, echo, cat, nohup on
-// Alpine) is the applet of its own name: "echo reboot" is echo, never "busybox reboot".
+// systems that use it) is the applet of its own name: "echo reboot" is echo, never "busybox reboot".
 namespace LaunchGuard {
 
 // "" when argv is fine to start, otherwise a short description of the power action found

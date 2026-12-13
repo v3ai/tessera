@@ -21,14 +21,14 @@ def main():
     devs.sort(key=lambda d: (d["family"], d["name"].lower()))
     out = ["# Supported and planned devices", "",
            "Generated from `packaging/devices/devices.yaml` by `scripts/devices-table.py`; do not edit by hand.",
-           "Image is the pmbootstrap device to build (generic SoC image for family B); Profile is the bundled device profile. All entries are status `planned`. Tier is a guess: full = modern GPU and 4 GB or more, "
+           "pmOS package is where the phone's kernel and definitions can be found in postmarketOS (reference for future ports; it does not decide what is built). Image is the directory in `packaging/devices/` that builds Vera's image for the phone, or none; Profile is the bundled device profile. Tier is a guess: full = modern GPU and 4 GB or more, "
            "lite = weak GPU or 1-3 GB, minimal = software rendering.", "", "Families:", ""]
     out += ["- **%s**: %s" % (k, v) for k, v in FAM.items()]
     out += ["", "| Name | Family | Tier | pmOS package | Image | Profile | Status | Confidence |", "|---|---|---|---|---|---|---|---|"]
     for d in devs:
         pk = d["pmos"]["package"]
         pk = "`%s` (%s)" % (pk, d["pmos"]["category"]) if pk else "none"
-        img = "`%s`" % d["pmos"]["image"] if d["pmos"]["image"] else "none"
+        img = "`%s`" % d["image"] if d["image"] else "none"
         prof = "`%s`" % d["id"] if os.path.exists(os.path.join(PROFILES, d["id"] + ".json")) else "-"
         out.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
             cell(d["name"]), d["family"], d["tier_guess"], pk, img, prof, d["status"], d["confidence"]))

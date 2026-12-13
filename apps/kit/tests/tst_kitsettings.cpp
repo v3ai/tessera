@@ -14,7 +14,7 @@
 #include "kitsettings.h"
 #include "kitspring.h"
 
-// Slow runners (QEMU user emulation in the pmOS package check) set TESSERA_TEST_TIMEOUT_SCALE.
+// Slow runners (QEMU user emulation in a package build's check) set TESSERA_TEST_TIMEOUT_SCALE.
 static int tstScale()
 {
     const int n = qEnvironmentVariableIntValue("TESSERA_TEST_TIMEOUT_SCALE");

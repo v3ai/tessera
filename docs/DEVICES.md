@@ -1,7 +1,7 @@
 # Supported and planned devices
 
 Generated from `packaging/devices/devices.yaml` by `scripts/devices-table.py`; do not edit by hand.
-Image is the pmbootstrap device to build (generic SoC image for family B); Profile is the bundled device profile. All entries are status `planned`. Tier is a guess: full = modern GPU and 4 GB or more, lite = weak GPU or 1-3 GB, minimal = software rendering.
+pmOS package is where the phone's kernel and definitions can be found in postmarketOS (reference for future ports; it does not decide what is built). Image is the directory in `packaging/devices/` that builds Vera's image for the phone, or none; Profile is the bundled device profile. Tier is a guess: full = modern GPU and 4 GB or more, lite = weak GPU or 1-3 GB, minimal = software rendering.
 
 Families:
 
@@ -14,43 +14,43 @@ Families:
 
 | Name | Family | Tier | pmOS package | Image | Profile | Status | Confidence |
 |---|---|---|---|---|---|---|---|
-| Fairphone (Gen. 6) | A | full | `device-fairphone-fp6` (testing) | `fairphone-fp6` | `fairphone-fp6` | planned | medium |
-| Fairphone 2 | A | lite | `device-fairphone-fp2` (testing) | `fairphone-fp2` | `fairphone-fp2` | planned | high |
+| Fairphone (Gen. 6) | A | full | `device-fairphone-fp6` (testing) | none | `fairphone-fp6` | planned | medium |
+| Fairphone 2 | A | lite | `device-fairphone-fp2` (testing) | none | `fairphone-fp2` | planned | high |
 | Fairphone 4 | A | full | `device-fairphone-fp4` (community) | `fairphone-fp4` | `fairphone-fp4` | planned | high |
-| Fairphone 5 | A | full | `device-fairphone-fp5` (testing) | `fairphone-fp5` | `fairphone-fp5` | planned | high |
-| Google Pixel 3a | A | full | `device-google-sargo` (community) | `google-sargo` | `google-sargo` | planned | high |
-| Google Pixel 3a XL | A | full | `device-google-bonito` (community) | `google-bonito` | `google-bonito` | planned | medium |
-| Jolla C2 Community Phone | A | lite | `device-jolla-c2` (testing) | `jolla-c2` | `jolla-c2` | planned | medium |
-| LG G7 ThinQ | A | full | `device-lg-judyln` (testing) | `lg-judyln` | `lg-judyln` | planned | medium |
-| LG Nexus 5 | A | lite | `device-lg-hammerhead` (testing) | `lg-hammerhead` | `lg-hammerhead` | planned | high |
-| OnePlus 6 | A | full | `device-oneplus-enchilada` (community) | `oneplus-enchilada` | `oneplus-enchilada` | planned | high |
-| OnePlus 6T | A | full | `device-oneplus-fajita` (community) | `oneplus-fajita` | `oneplus-fajita` | planned | high |
-| OnePlus Nord N100 | A | lite | `device-oneplus-billie2` (testing) | `oneplus-billie2` | `oneplus-billie2` | planned | medium |
-| PINE64 PinePhone | A | lite | `device-pine64-pinephone` (testing) | `pine64-pinephone` | `pine64-pinephone` | planned | high |
-| PINE64 PinePhone Pro | A | lite | `device-pine64-pinephonepro` (community) | `pine64-pinephonepro` | `pine64-pinephonepro` | planned | high |
-| Purism Librem 5 | A | lite | `device-purism-librem5` (community) | `purism-librem5` | `purism-librem5` | planned | high |
-| Purism Librem 5 USA | A | lite | `device-purism-librem5` (community) | `purism-librem5` | `purism-librem5-usa` | planned | medium |
-| SHIFTPHONE SHIFT6mq | A | full | `device-shift-axolotl` (community) | `shift-axolotl` | `shift-axolotl` | planned | high |
-| Sony Xperia XA2 | A | lite | `device-sony-pioneer` (testing) | `sony-pioneer` | `sony-pioneer` | planned | high |
-| Xiaomi Poco F1 | A | full | `device-xiaomi-beryllium` (community) | `xiaomi-beryllium` | `xiaomi-beryllium` | planned | high |
-| Xiaomi Redmi Note 9 Pro | A | full | `device-xiaomi-miatoll` (testing) | `xiaomi-miatoll` | `xiaomi-miatoll-joyeuse` | planned | medium |
-| Xiaomi Redmi Note 9S | A | full | `device-xiaomi-miatoll` (testing) | `xiaomi-miatoll` | `xiaomi-miatoll-curtana` | planned | medium |
-| Alcatel Idol 3 | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `alcatel-idol3` | planned | medium |
-| BQ Aquaris X5 | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `bq-paella` | planned | medium |
-| Motorola Moto G4 Play | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `motorola-harpia` | planned | medium |
-| Motorola Moto G5 Plus | B | lite | `device-qcom-msm8953` (community) | `qcom-msm8953` | `motorola-potter` | planned | medium |
+| Fairphone 5 | A | full | `device-fairphone-fp5` (testing) | none | `fairphone-fp5` | planned | high |
+| Google Pixel 3a | A | full | `device-google-sargo` (community) | none | `google-sargo` | planned | high |
+| Google Pixel 3a XL | A | full | `device-google-bonito` (community) | none | `google-bonito` | planned | medium |
+| Jolla C2 Community Phone | A | lite | `device-jolla-c2` (testing) | none | `jolla-c2` | planned | medium |
+| LG G7 ThinQ | A | full | `device-lg-judyln` (testing) | none | `lg-judyln` | planned | medium |
+| LG Nexus 5 | A | lite | `device-lg-hammerhead` (testing) | none | `lg-hammerhead` | planned | high |
+| OnePlus 6 | A | full | `device-oneplus-enchilada` (community) | none | `oneplus-enchilada` | planned | high |
+| OnePlus 6T | A | full | `device-oneplus-fajita` (community) | none | `oneplus-fajita` | planned | high |
+| OnePlus Nord N100 | A | lite | `device-oneplus-billie2` (testing) | none | `oneplus-billie2` | planned | medium |
+| PINE64 PinePhone | A | lite | `device-pine64-pinephone` (testing) | none | `pine64-pinephone` | planned | high |
+| PINE64 PinePhone Pro | A | lite | `device-pine64-pinephonepro` (community) | none | `pine64-pinephonepro` | planned | high |
+| Purism Librem 5 | A | lite | `device-purism-librem5` (community) | none | `purism-librem5` | planned | high |
+| Purism Librem 5 USA | A | lite | `device-purism-librem5` (community) | none | `purism-librem5-usa` | planned | medium |
+| SHIFTPHONE SHIFT6mq | A | full | `device-shift-axolotl` (community) | none | `shift-axolotl` | planned | high |
+| Sony Xperia XA2 | A | lite | `device-sony-pioneer` (testing) | none | `sony-pioneer` | planned | high |
+| Xiaomi Poco F1 | A | full | `device-xiaomi-beryllium` (community) | none | `xiaomi-beryllium` | planned | high |
+| Xiaomi Redmi Note 9 Pro | A | full | `device-xiaomi-miatoll` (testing) | none | `xiaomi-miatoll-joyeuse` | planned | medium |
+| Xiaomi Redmi Note 9S | A | full | `device-xiaomi-miatoll` (testing) | none | `xiaomi-miatoll-curtana` | planned | medium |
+| Alcatel Idol 3 | B | lite | `device-qcom-msm8916` (testing) | none | `alcatel-idol3` | planned | medium |
+| BQ Aquaris X5 | B | lite | `device-qcom-msm8916` (testing) | none | `bq-paella` | planned | medium |
+| Motorola Moto G4 Play | B | lite | `device-qcom-msm8916` (testing) | none | `motorola-harpia` | planned | medium |
+| Motorola Moto G5 Plus | B | lite | `device-qcom-msm8953` (community) | none | `motorola-potter` | planned | medium |
 | Motorola Moto G5S Plus | B | lite | none | none | `motorola-sanders` | planned | low |
-| Samsung Galaxy A3 (2015) | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `samsung-a3` | planned | medium |
-| Samsung Galaxy A5 (2015) | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `samsung-a5` | planned | medium |
-| Samsung Galaxy Grand Max | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `samsung-grandmax` | planned | low |
-| Samsung Galaxy J5 (2015) | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `samsung-j5` | planned | medium |
-| Wileyfox Swift | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `wileyfox-crackling` | planned | medium |
-| Xiaomi Mi A1 | B | lite | `device-qcom-msm8953` (community) | `qcom-msm8953` | `xiaomi-tissot` | planned | high |
+| Samsung Galaxy A3 (2015) | B | lite | `device-qcom-msm8916` (testing) | none | `samsung-a3` | planned | medium |
+| Samsung Galaxy A5 (2015) | B | lite | `device-qcom-msm8916` (testing) | none | `samsung-a5` | planned | medium |
+| Samsung Galaxy Grand Max | B | lite | `device-qcom-msm8916` (testing) | none | `samsung-grandmax` | planned | low |
+| Samsung Galaxy J5 (2015) | B | lite | `device-qcom-msm8916` (testing) | none | `samsung-j5` | planned | medium |
+| Wileyfox Swift | B | lite | `device-qcom-msm8916` (testing) | none | `wileyfox-crackling` | planned | medium |
+| Xiaomi Mi A1 | B | lite | `device-qcom-msm8953` (community) | none | `xiaomi-tissot` | planned | high |
 | Xiaomi Poco X3 | B | full | `device-qcom-sm7150` (community) | none | `xiaomi-karna` | planned | medium |
-| Xiaomi Poco X3 NFC | B | full | `device-qcom-sm7150` (community) | `qcom-sm7150` | `xiaomi-surya` | planned | medium |
-| Xiaomi Redmi 2 | B | lite | `device-qcom-msm8916` (testing) | `qcom-msm8916` | `xiaomi-wt88047` | planned | medium |
-| Xiaomi Redmi 5 Plus | B | lite | `device-qcom-msm8953` (community) | `qcom-msm8953` | `xiaomi-vince` | planned | high |
-| Xiaomi Redmi Note 4 | B | lite | `device-qcom-msm8953` (community) | `qcom-msm8953` | `xiaomi-mido` | planned | medium |
+| Xiaomi Poco X3 NFC | B | full | `device-qcom-sm7150` (community) | none | `xiaomi-surya` | planned | medium |
+| Xiaomi Redmi 2 | B | lite | `device-qcom-msm8916` (testing) | none | `xiaomi-wt88047` | planned | medium |
+| Xiaomi Redmi 5 Plus | B | lite | `device-qcom-msm8953` (community) | none | `xiaomi-vince` | planned | high |
+| Xiaomi Redmi Note 4 | B | lite | `device-qcom-msm8953` (community) | none | `xiaomi-mido` | planned | medium |
 | BQ Aquaris E5 | C | minimal | `device-bq-vegetahd` (archived) | none | - | planned | medium |
 | F(x)tec Pro1 X | C | full | `device-fxtec-qx1050` (archived) | none | - | planned | medium |
 | Gemini PDA | C | lite | `device-planet-geminipda` (archived) | none | - | planned | medium |

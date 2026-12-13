@@ -1146,7 +1146,7 @@ TestCase {
         compare(a.objectName, "aboutPage")
         compare(findChild(a, "productName").text, "Vera")
         compare(findChild(findChild(a, "modelRow"), "rowValue").text, "Reference Phone")
-        compare(findChild(findChild(a, "osRow"), "rowValue").text, "postmarketOS v25.06")
+        compare(findChild(findChild(a, "osRow"), "rowValue").text, "Ubuntu 26.04 LTS")
         verify(/^[0-9]+\.[0-9]+\.[0-9]+$/.test(findChild(findChild(a, "veraVersionRow"), "rowValue").text))
         compare(findChild(findChild(a, "imeiRow"), "rowValue").text, "356938035643809")
         compare(findChild(a, "storageSummary").text, "44.5 GB of 128 GB used")

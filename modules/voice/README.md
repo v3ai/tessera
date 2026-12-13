@@ -108,28 +108,27 @@ missing (the check is a file lookup: the shell does not map onnxruntime at start
 
 | Part | Choice | Licence | Size (installed) |
 | --- | --- | --- | --- |
-| Library | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3 C API, loaded with dlopen (`enginesherpa.*`), on Alpine's `onnxruntime` | Apache-2.0 / MIT | 6 MB |
+| Library | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.3 C API, loaded with dlopen (`enginesherpa.*`), on Ubuntu's `onnxruntime` | Apache-2.0 / MIT | 6 MB |
 | Speech to text | icefall streaming zipformer, LibriSpeech, int8 ([model](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26)) | Apache-2.0 (model card) | 73 MB |
 | Wake phrase "hey vera" | 3.3M-parameter streaming zipformer keyword spotter, open vocabulary (the phrase is a token list, no training) ([model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models)) | Apache-2.0 (model card). Caveat: trained on GigaSpeech, whose audio is licensed for non-commercial research | 6 MB |
 | Voice | piper "ljspeech medium" VITS, int8 ([voices](https://huggingface.co/rhasspy/piper-voices)) | LJ Speech: public domain | 19 MB |
-| Phonemes for the voice | espeak-ng (Alpine package, dlopen, `enginephonemizer.*`) | GPL-3.0 (separate library) | n/a |
+| Phonemes for the voice | espeak-ng (Ubuntu package, dlopen, `enginephonemizer.*`) | GPL-3.0 (separate library) | n/a |
 
 Models live in `/usr/share/tessera/voice/{asr-*,kws-*,tts-*}/` (`TESSERA_VOICE_MODELS` overrides the
 directory; the first directory with the prefix wins, files are found by pattern, so another
 transducer model can be dropped in). Sources, sha512 sums and per-model licence notes:
-`packaging/pmos/tessera-voice-models/` (`LICENSE-models.txt`). Total download/installed about
+`packaging/deb/tessera-voice-models/` (`LICENSE-models.txt`). Total download/installed about
 110 MB / 99 MB.
 
 Rejected (all checked): openWakeWord (pretrained models CC BY-NC-SA), Kroko streaming ASR
 (custom licence), piper voices trained on RyanSpeech (CC BY-NC-SA) or Lessac/Blizzard data,
-whisper.cpp (Alpine has it, but it is not streaming: no partial results, 30 s windows),
-Vosk (Alpine has `vosk-api` and the small model, Apache-2.0, streaming; no keyword spotting,
+whisper.cpp (it is packaged, but it is not streaming: no partial results, 30 s windows),
+Vosk (Apache-2.0, streaming; no keyword spotting,
 a grammar-restricted recogniser as wake detector costs several times more CPU than the 3 M spotter, and
 no TTS), the 20 M streaming zipformer (43 MB smaller but dropped the first words of utterances on
 the LibriSpeech test files; `asr-*` can hold it), Silero VAD (end of speech is decided from energy
-plus the recogniser's text, see below; no extra model). Alpine edge has `onnxruntime` 1.30,
-`espeak-ng` 1.52, `vosk-api`, `whisper.cpp`, `piper-tts`/`piper-phonemize` (testing) but not
-sherpa-onnx, hence `packaging/pmos/sherpa-onnx`.
+plus the recogniser's text, see below; no extra model). Ubuntu has `onnxruntime` and
+`espeak-ng` but not sherpa-onnx, hence `packaging/deb/sherpa-onnx`.
 
 ### Behaviour
 
@@ -210,9 +209,9 @@ confusable synthetic sentences. Real voices, accents and noise are the open risk
 
 ### Packaging
 
-`packaging/pmos/sherpa-onnx` (the library, built against Alpine's onnxruntime),
-`packaging/pmos/tessera-voice-models` (the models, pinned sources) and `postmarketos-ui-tessera`
-depending on both; `tessera` depends on `qt6-qtmultimedia(-gstreamer)`. See `packaging/pmos/README.md`.
+`packaging/deb/sherpa-onnx` (the library, built against Ubuntu's onnxruntime),
+`packaging/deb/tessera-voice-models` (the models, pinned sources) and `tessera-phone`
+depending on both; `tessera` depends on Qt Multimedia and GStreamer. See `docs/OS-BASE.md`.
 
 ### Testing the real engine
 
@@ -223,7 +222,7 @@ must fire on it and the recogniser must transcribe what follows; it also checks 
 speech, `stopListening()`, the 5 s no-speech result and measures the wake detector's CPU.
 
 ```sh
-# models: the three directories of tessera-voice-models (see its APKBUILD for the URLs)
+# models: the three directories of tessera-voice-models (see `packaging/deb/tessera-voice-models/sources` for the URLs)
 export TESSERA_VOICE_MODELS=/path/to/voice-models
 export TESSERA_SHERPA_LIB=/path/to/libsherpa-onnx-c-api.so      # when not in a library directory
 export TESSERA_ESPEAK_LIB=/path/to/libespeak-ng.so.1 TESSERA_ESPEAK_DATA=/dir/containing/espeak-ng-data

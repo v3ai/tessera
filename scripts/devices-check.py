@@ -21,7 +21,7 @@ DRIVERS = {"freedreno", "panfrost", "panthor/panfrost", "etnaviv", "lima", "mali
            "powervr-none", "none", None}
 TOP = ["id", "name", "vendor", "family", "soc", "arch", "gpu", "gpu_driver", "ram_mb", "panel",
        "cutout", "corner_radius_estimate", "volume_keys_side", "has_modem", "cameras_mainline",
-       "pmos", "halium", "tier_guess", "status", "confidence", "notes", "sources"]
+       "pmos", "halium", "tier_guess", "status", "image", "kernel", "confidence", "notes", "sources"]
 
 
 def check(doc):
@@ -96,7 +96,7 @@ def check(doc):
                 bad("pmos.package null iff category none")
             img, comp = pm["image"], pm["dt_compatible"]
             if img is not None and not (isinstance(img, str) and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", img)):
-                bad("pmos.image must be a pmbootstrap device name or null")
+                bad("pmos.image must be a device name or null")
             if not isinstance(comp, list) or not all(isinstance(c, str) and "," in c for c in comp):
                 bad("pmos.dt_compatible must be a list of 'vendor,board' strings")
             elif img is not None:
@@ -123,6 +123,14 @@ def check(doc):
             bad("family F must be tier unsupported")
         if d["status"] not in STATUSES:
             bad("status must be one of %s" % ", ".join(sorted(STATUSES)))
+        slug = r"[a-z0-9]+(-[a-z0-9]+)*"
+        for k, base in (("image", "devices"), ("kernel", "kernel")):
+            v = d[k]
+            if v is not None and not (isinstance(v, str) and re.fullmatch(slug, v)
+                                      and os.path.isdir(os.path.join(devices_lib.ROOT, "packaging", base, v))):
+                bad("%s must be null or a directory below packaging/%s/" % (k, base))
+        if (d["image"] is None) != (d["kernel"] is None):
+            bad("image and kernel are both set or both null")
         if d["confidence"] not in CONF:
             bad("confidence invalid")
         if not isinstance(d["notes"], str):

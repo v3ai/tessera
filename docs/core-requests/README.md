@@ -5,6 +5,10 @@ When you need something there, append to `docs/core-requests/<your-module>.md`
 (create it on your branch; it is the only file outside your module you may
 touch). The architect batches requests into core changes on `trunk`.
 
+These files are a log. Requests written while Vera was packaged for postmarketOS name its
+packages (APKBUILD, apk, tinydm, `packaging/pmos`); the same things now live in `packaging/deb/`
+and `docs/OS-BASE.md` (Ubuntu, apt, `vera-session.service`).
+
 Template:
 
 ```markdown

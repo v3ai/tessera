@@ -23,12 +23,13 @@
 // (not AppImage) entry already has that desktop id, ours is "appimage.<id>".
 //
 // run(id, args): AppRun with APPDIR set (APPIMAGE is not set: apps that see it integrate or
-// update themselves, which is the shell's job here). AppImages are built against glibc; on a
-// musl system (postmarketOS) they run inside the glibc runtime (packaging/appimage-runtime):
+// update themselves, which is the shell's job here). AppImages are built against glibc and run
+// on the system's own libraries: AppRun runs directly ("host" mode, what Vera uses). Where a
+// glibc runtime directory is installed (for a musl system), they run inside it instead:
 // `bwrap` with the runtime's /usr and /etc, and the host's /dev, /proc, /sys, $HOME, /tmp,
 // $XDG_RUNTIME_DIR (Wayland, PipeWire/Pulse, session bus), the system bus, fonts and the
 // network configuration. The PID namespace is shared, so the shell closes and ends these apps
-// like any other. On a glibc system without the runtime, AppRun runs directly.
+// like any other.
 //
 // Preinstalled AppImages (install with `system`, done by a package at build time) live in a
 // read-only system root, $TESSERA_APPIMAGE_SYSTEM_ROOT or /usr/lib/tessera/appimages, with the

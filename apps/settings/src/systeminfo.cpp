@@ -87,9 +87,9 @@ SystemInfo::SystemInfo(QObject *parent)
         m_deviceName = QStringLiteral("Vera Phone");
         // The shell's device profile name when it started us, else the reference profile's.
         m_model = modelName(qEnvironmentVariable("TESSERA_DEVICE_MODEL"), QString(), QString(), QStringLiteral("Reference Phone"));
-        m_osName = QStringLiteral("postmarketOS");
-        m_osVersion = QStringLiteral("v25.06");
-        m_kernel = QStringLiteral("6.14.0-postmarketos");
+        m_osName = QStringLiteral("Ubuntu");
+        m_osVersion = QStringLiteral("26.04 LTS");
+        m_kernel = QStringLiteral("6.18.0-vera");
         m_serial = QStringLiteral("TS0000000042");
         m_total = 128000000000LL;
         m_free = 83500000000LL;

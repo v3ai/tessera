@@ -12,7 +12,7 @@
 // The C structs are mirrored (only up to the last field we set, followed by zero padding), so the
 // layout must match the library's: the engine checks the library version (kSherpaVersionPrefix)
 // and refuses any other, because sherpa-onnx adds fields in the middle of its configs between
-// releases. The packaging builds exactly that version (packaging/pmos/sherpa-onnx).
+// releases. The packaging builds exactly that version (packaging/deb/sherpa-onnx).
 
 namespace sherpart {
 

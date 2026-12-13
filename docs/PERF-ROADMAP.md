@@ -47,7 +47,7 @@ frame and answers within one frame", not matching their speed.
   settings 415 -> 135 ms on the dev host.
 - **Background apps** stay alive with a card and are frozen (SIGSTOP) 30 s after leaving the
   screen (`shell/src/appsuspender.h`), with zram swap underneath.
-- **Flat session `cpu.uclamp.min` 20 %** and `CPUWeight=400` (`packaging/pmos/README.md`).
+- **Flat session `cpu.uclamp.min` 20 %** and `CPUWeight=400` (`docs/DEVICE-TUNING.md`).
 - **QML compiled ahead of time** with qmlcachegen; efficient blur (half resolution, captured on
   change, reduced-resolution proxy).
 - **Performance overlay and `perf.log`** (fps, frame times, drops, GPU load).
@@ -73,7 +73,7 @@ decision.
 | P12 | **Launch choreography**: size the window before its first draw, make the opening curve front-loaded (the reference OS's latest curve reaches about 90 % of the screen when the old one was halfway), let a launch be grabbed mid-flight, cross-fade on the first frame. | Perceived launch speed. | later |
 | P13 | **Fewer GPU passes and less bandwidth**: lower-resolution blur levels, freeze the backdrop during gestures, mark opaque app windows opaque. | GPU-bound frames on the Adreno 619 (about 17 GB/s memory bandwidth). | later |
 | P14 | **Warm the shader/pipeline cache** once after install or a Mesa upgrade, so the first use of each effect doesn't stutter. | First-use hitches. | later |
-| P15 | **Residency**: check that zram really uses zstd (some postmarketOS kernels silently fell back), consider the cgroup v2 freezer, freeze sooner than 30 s, kill in order of importance, preload frequent apps. | More resumes, fewer cold starts. | later |
+| P15 | **Residency**: check that zram really uses zstd (some kernels silently fall back), consider the cgroup v2 freezer, freeze sooner than 30 s, kill in order of importance, preload frequent apps. | More resumes, fewer cold starts. | later |
 
 Notes from the research:
 - **The flat 20 % floor never moves the shell onto the two fast cores.** By the device tree's capacities (A55 1024 vs A77 1894) it only raises little-core clocks, so P1's launch level should be high enough to qualify for the big cores. This is arithmetic, not a measurement.

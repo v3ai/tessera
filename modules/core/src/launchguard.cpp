@@ -409,8 +409,8 @@ QString judge(const Words &argvIn, int depth)
     const Words args = argv.mid(1);
     const QStringList names = programNames(argv.first());
     for (int i = 0; i < names.size(); ++i) {
-        // A multi-call binary reached through a symlink (/bin/sh -> /bin/busybox on Alpine and
-        // postmarketOS) runs the applet named by argv[0], the link's own name, which is judged
+        // A multi-call binary reached through a symlink (/bin/sh -> /bin/busybox on systems
+        // built on BusyBox) runs the applet named by argv[0], the link's own name, which is judged
         // already: its first argument is not an applet name. Only "busybox reboot" runs reboot.
         if (i > 0 && multiCall(names.at(i)))
             continue;

@@ -22,7 +22,7 @@
 #
 # Knobs (environment): DUR=8 (seconds per frame rate run), CONV_FRAMES=60, APP_SECS=15,
 # CAMS="0 1 2" (indices from `cam -l`), SKIP_APP=1, GREYCARD=1 (judge G/R and G/B).
-# Needs: busybox or coreutils, libcamera-tools (cam), gstreamer-tools (gst-launch-1.0).
+# Needs: coreutils or busybox, libcamera-tools (cam), gstreamer1.0-tools (gst-launch-1.0).
 # python3 is not used.
 
 out="${1:-$HOME/tessera-camera-bench/$(date +%Y%m%d-%H%M%S 2>/dev/null || echo run)}"
@@ -86,9 +86,9 @@ proc_snap() { sed -e 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{ print $12 
     say "device: $(tr -d '\0' < /sys/firmware/devicetree/base/model 2>/dev/null)"
     say "kernel: $(uname -r)   cores: $(grep -c '^processor' /proc/cpuinfo 2>/dev/null)"
 } | tee "$out/env.txt"
-have apk && apk info -v 2>/dev/null | grep -E '^(libcamera|linux-postmarketos|gst-plugins-base|gstreamer|tessera-app-camera)-[0-9]' >> "$out/env.txt"
+have dpkg-query && dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 'libcamera0*' 'linux-image-*' 'gstreamer1.0-plugins-base' 'gstreamer1.0-tools' 'tessera-app-camera' 2>/dev/null | awk '$1 == "ii" { print $2 " " $3 }' >> "$out/env.txt"
 for t in cam gst-launch-1.0 gst-inspect-1.0; do
-    have "$t" || say "MISSING: $t (apk add libcamera-tools gstreamer-tools)"
+    have "$t" || say "MISSING: $t (sudo apt install libcamera-tools gstreamer1.0-tools)"
 done
 have cam || { say "no cam: nothing to measure"; exit 2; }
 

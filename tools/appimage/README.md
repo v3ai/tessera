@@ -17,9 +17,7 @@ This replaces the former Android (Waydroid) support.
 | `modules/core/src/appmodel.*` | roles `isAppImage`, `appImageId`; `AppModel.uninstall(appId)` (the Home Screen's "Delete App") |
 | `modules/core/src/desktopentry.*` | reads `X-Tessera-AppImage` |
 | `shell/src/serverdecoration.*` | KDE server-decoration protocol: GTK 3 apps drop their client-side title bar |
-| `packaging/appimage-runtime/build-runtime.sh` | builds the glibc runtime tarball (Debian trixie) |
-| `packaging/pmos/tessera-appimage-runtime/` | aport: the runtime at `/usr/lib/tessera/appimage-runtime` |
-| `packaging/pmos/tessera/APKBUILD`, `appimage()` | subpackage `tessera-appimage` (CLI; depends bubblewrap, squashfs-tools, the runtime) |
+| `packaging/deb/tessera/debian/control` | binary package `tessera-appimage` (CLI; depends on squashfs-tools, recommends the libraries AppImages expect from the system) |
 
 ## The CLI
 
@@ -58,7 +56,7 @@ comment, arch, desktopId, icon, source, installedAt, bytes.
 
 ### Preinstalled AppImages
 
-A package can ship an AppImage as a built-in app (Music: `packaging/pmos/tessera-app-music`):
+A package can ship an AppImage as a built-in app (Music: `packaging/deb/tessera-app-music`):
 
 ```sh
 tessera-appimage install --system --destdir "$pkgdir" [--name Music] FILE.AppImage
@@ -73,27 +71,36 @@ treats it as a built-in app (no Delete App) and Settings > Downloaded Apps does 
 
 On the phone `run <id>` and `meta` use the system copy unless the user installed their own
 AppImage of the same id (theirs wins and is the one `remove` deletes); `remove` refuses the
-system copy ("came with the phone"), `list` shows only the user's. In the sandbox the runtime's
-`/usr` covers the system root, so the AppDir is bound read-only at `/run/tessera-appimage/<id>`
-and APPDIR points there.
+system copy ("came with the phone"), `list` shows only the user's. In the sandbox (below) the
+runtime's `/usr` covers the system root, so the AppDir is bound read-only at
+`/run/tessera-appimage/<id>` and APPDIR points there.
 
 ### Run
 
-`TESSERA_APPIMAGE_MODE=host|sandbox` (default: sandbox when the runtime is installed, i.e.
-`/usr/lib/tessera/appimage-runtime/{usr/lib,etc}` exist, as with the `tessera-appimage`
-package; host otherwise).
+Vera is an Ubuntu system, so AppImages (glibc programs) run on its own libraries.
+`TESSERA_APPIMAGE_MODE=host|sandbox` forces a mode; by default it is **host** unless a runtime
+directory exists (`/usr/lib/tessera/appimage-runtime/{usr/lib,etc}`, or `TESSERA_APPIMAGE_RUNTIME`).
+Vera ships no runtime, so on the phone it is always host mode.
 
-- **host**: `AppRun` directly (development PCs).
-- **sandbox**: `bwrap --new-session` with the runtime (`TESSERA_APPIMAGE_RUNTIME`) as `/usr`,
-  `/etc`, `/bin`, `/lib`; the phone's `/dev`, `/sys`, `/proc`, `/tmp`, `$HOME`,
-  `$XDG_RUNTIME_DIR` (Wayland, PipeWire/PulseAudio, D-Bus), `/run/dbus`, `/run/udev`, network and
-  time config (`resolv.conf`, `hosts`, `localtime`, `passwd`, `group`, `machine-id`) and fonts
-  (`/usr/share/fonts` at `/usr/local/share/fonts`). No new PID namespace: the shell's process
-  reaper and app suspender see the app's real processes.
+- **host**: `AppRun` directly. What an AppImage expects from the system (GTK 3, Mesa, Wayland and
+  X11 client libraries, sound, NSS, fonts) is what the `tessera-appimage` package recommends.
+- **sandbox**: for a system whose libraries AppImages cannot use (musl): `bwrap --new-session`
+  with a glibc tree as `/usr`, `/etc`, `/bin`, `/lib`, and the system's `/dev`, `/sys`, `/proc`,
+  `/tmp`, `$HOME`, `$XDG_RUNTIME_DIR` (Wayland, PipeWire/PulseAudio, D-Bus), `/run/dbus`,
+  `/run/udev`, network and time config and fonts. Needs `bubblewrap`. No new PID namespace: the
+  shell's process reaper and app suspender see the app's real processes. Tested, not used by Vera.
 
 Before exec, `APPDIR`, `ARGV0`, `OWD` are set; `APPIMAGE`, `LD_LIBRARY_PATH`, `LD_PRELOAD`, the
-shell's Qt/GStreamer/GTK/Python paths are unset (they point at musl libraries), and
+shell's Qt/GStreamer/GTK/Python paths are unset (an app must not load the shell's plugins), and
 `ELECTRON_OZONE_PLATFORM_HINT=auto` lets Electron apps use Wayland.
+
+### Electron sandbox
+
+An unpacked AppImage has no setuid `chrome-sandbox` (the files belong to the user), so Electron
+sandboxes itself with unprivileged user namespaces. Vera's kernels have them (`CONFIG_USER_NS`)
+and no AppArmor. On a computer with Ubuntu's own kernel, AppArmor restricts them, and such an app
+needs an AppArmor profile or `kernel.apparmor_restrict_unprivileged_userns=0`.
+Nothing here passes `--no-sandbox`: an app that cannot get a sandbox fails visibly.
 
 ## What makes an AppImage work well on the phone
 
@@ -122,9 +129,3 @@ scripts/run-nested.sh --mode offscreen --scale 2.75 \
     --client "$PWD/build/bin/tessera-appimage run io.github.v3ai.music"
 ```
 
-The runtime on a PC (sandbox mode as on the phone):
-
-```sh
-MMDEBSTRAP_MODE=root sudo -E packaging/appimage-runtime/build-runtime.sh --arch amd64 /tmp/rt
-TESSERA_APPIMAGE_MODE=sandbox TESSERA_APPIMAGE_RUNTIME=/tmp/rt build/bin/tessera-appimage run <id>
-```

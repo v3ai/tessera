@@ -8,7 +8,7 @@
 // Text to IPA phonemes for the piper (VITS) voices, as piper does it: espeak-ng phonemizes the
 // text clause by clause, the clause punctuation is kept as a token (it drives the prosody) and the
 // result is split into sentences of Unicode code points (NFD) that sherpa-onnx feeds the model.
-// sherpa-onnx 2.x no longer embeds a phonemizer. libespeak-ng (GPL-3.0, packaged by Alpine) is
+// sherpa-onnx 2.x no longer embeds a phonemizer. libespeak-ng (GPL-3.0, packaged by Ubuntu) is
 // loaded at run time; the text-splitting part is plain code and unit tested.
 namespace enginephon {
 

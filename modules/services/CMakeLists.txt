@@ -138,7 +138,7 @@ foreach(_t tst_facecore tst_faceengine tst_frameprep tst_authservice)
 endforeach()
 
 # tessera-faced: only where OpenCV (dnn + objdetect) and libcamera are found
-# (pmOS: opencv-dev libcamera-dev); skipped cleanly elsewhere.
+# (Ubuntu: libopencv-dev libcamera-dev); skipped cleanly elsewhere.
 find_package(OpenCV 4.8 QUIET COMPONENTS core imgproc dnn objdetect)
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)

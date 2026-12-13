@@ -5,8 +5,7 @@
 #   ON    require it (configure fails when missing)
 #   OFF   never use it: the app shows a clear "web engine unavailable" page and the
 #         built-in mock pages (this is what mock mode and the tests use anyway)
-# Host packages: Debian/Ubuntu qt6-webengine-dev (+ qml6-module-qtwebengine),
-# postmarketOS qt6-qtwebengine-dev; see docs/core-requests/kit-browser.md.
+# Host packages: Debian/Ubuntu qt6-webengine-dev (+ qml6-module-qtwebengine); see docs/core-requests/kit-browser.md.
 set(TESSERA_BROWSER_WEBENGINE "AUTO" CACHE STRING "Use QtWebEngine in the browser app: AUTO, ON or OFF")
 set_property(CACHE TESSERA_BROWSER_WEBENGINE PROPERTY STRINGS AUTO ON OFF)
 
@@ -61,7 +60,7 @@ endif()
 # `tessera-app-browser-engine` is the app itself (the target tessera_add_app made).
 set_target_properties(tessera-app-browser PROPERTIES OUTPUT_NAME tessera-app-browser-engine)
 # The generated main() uses nothing of the app library, so a linker that drops unused libraries
-# (--as-needed: the default on Alpine and Ubuntu) left it out and it was only loaded with the
+# (--as-needed: the default on Ubuntu) left it out and it was only loaded with the
 # QML module, after QGuiApplication existed. Its static initialiser has to run before that:
 # QtWebEngineQuick::initialize() and the Chromium switches belong before the application object.
 target_link_options(tessera-app-browser PRIVATE "LINKER:--no-as-needed")

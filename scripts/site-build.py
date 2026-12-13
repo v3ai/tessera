@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
 """Build the project website (GitHub Pages) into one directory.
 
-  scripts/site-build.py --out DIR [--apk DIR | --mirror-apk URL] [--check]
+  scripts/site-build.py --out DIR [--apt DIR | --mirror-apt URL] [--check]
 
 Copies site/ to DIR and adds what the pages read at run time:
   data/devices.json  the phones of packaging/devices/devices.yaml (name, maker, chip, family,
                      status, tier) and, for those the release builds an image for, the image
-                     name (the same selection as scripts/devices-matrix.py: family A+B,
-                     status != unsupported, aarch64)
+                     name (the "image" key, selected like scripts/devices-matrix.py)
   data/flash.json    packaging/devices/flash.json, checked (web installer plans and the notes
                      for phones installed another way)
   img/               the screenshots and logo the pages use (docs/screens, packaging/branding)
 
-GitHub Pages replaces the whole site on every deploy, and the signed apk repository lives at
-<site>/apk (packaging/pmos/publish-repo.sh). So every deploy carries it:
-  --apk DIR          a repository publish-repo.sh just wrote (the release workflow)
-  --mirror-apk URL   copy the live one (URL = the repository, e.g. https://v3ai.github.io/tessera/apk):
-                     its aarch64/APKINDEX.tar.gz, every package it lists, the public key and
-                     index.html. A missing repository (404) is skipped with a warning.
+GitHub Pages replaces the whole site on every deploy, and the signed apt repository lives at
+<site>/apt (packaging/apt/publish.sh). So every deploy carries it:
+  --apt DIR          a repository publish.sh just wrote (the release workflow)
+  --mirror-apt URL   copy the live one (URL = the repository, e.g. https://v3ai.github.io/tessera/apt):
+                     dists/resolute/InRelease, the lists it names (also by hash), every package they
+                     list, the public key and index.html. A missing repository (404) is skipped
+                     with a warning.
 --check validates only (no --out needed): ctest site.build.
 Exit status 1 on invalid data.
 """
 import argparse
 import importlib.util
-import io
+import hashlib
 import json
 import shutil
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.error
@@ -62,8 +61,6 @@ def devices_json():
     for e in m.entries(doc):
         fam = str(e.get("family", "")).strip().upper()[:1]
         status = str(e.get("status", "")).lower()
-        image = m.pmos_device(e) if fam in "AB" else None
-        built = bool(image) and fam in ("A", "B") and status != "unsupported" and e.get("arch", "aarch64") == "aarch64"
         out.append({
             "id": e.get("id"),
             "name": e.get("name") or e.get("id"),
@@ -72,7 +69,7 @@ def devices_json():
             "family": fam,
             "status": status or "planned",
             "tier": e.get("tier") or e.get("tier_guess") or "",
-            "image": image if built else None,
+            "image": m.image_of(e),
         })
     out.sort(key=lambda d: (d["vendor"].lower(), d["name"].lower()))
     return out
@@ -140,47 +137,72 @@ def check_flash(flash, devices):
 
 
 RUN_ID = str(int(time.time()))
+SUITE = "resolute"
 
 
 def fetch(url):
     # A fresh query string per run: the Pages CDN caches for ~10 minutes, and a stale
-    # APKINDEX copied into a new deploy would roll phones' updates back.
+    # package list copied into a new deploy would roll phones' updates back.
     url = f"{url}?fresh={RUN_ID}"
     req = urllib.request.Request(url, headers={"User-Agent": "site-build", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read()
 
 
-def mirror_apk(url, dest):
+def release_files(inrelease):
+    """The files an InRelease lists: {path below dists/<suite>: {algorithm: hex}}."""
+    files, algo = {}, None
+    for line in inrelease.decode().splitlines():
+        if line.startswith("-----BEGIN PGP SIGNATURE"):
+            break
+        if line.endswith(":") and not line.startswith(" "):
+            algo = {"SHA256:": "sha256", "SHA512:": "sha512"}.get(line)
+        elif line.startswith(" ") and algo:
+            digest, _size, path = line.split()
+            files.setdefault(path, {})[algo] = digest
+    return files
+
+
+def package_files(packages):
+    return [line[len("Filename: "):] for line in packages.decode().splitlines() if line.startswith("Filename: ")]
+
+
+def mirror_apt(url, dest):
     url = url.rstrip("/")
+    dists = f"dists/{SUITE}"
     try:
-        index = fetch(f"{url}/aarch64/APKINDEX.tar.gz")
+        inrelease = fetch(f"{url}/{dists}/InRelease")
     except urllib.error.HTTPError as err:
         if err.code == 404:
-            print(f"site-build: warning: no apk repository at {url} yet, the site goes up without one", file=sys.stderr)
+            print(f"site-build: warning: no apt repository at {url} yet, the site goes up without one", file=sys.stderr)
             return False
         raise
-    names = []
-    with tarfile.open(fileobj=io.BytesIO(index), mode="r:gz") as t:
-        member = t.extractfile("APKINDEX")
-        pkg = ver = None
-        for line in member.read().decode().splitlines() + [""]:
-            if line.startswith("P:"):
-                pkg = line[2:]
-            elif line.startswith("V:"):
-                ver = line[2:]
-            elif not line and pkg and ver:
-                names.append(f"{pkg}-{ver}.apk")
-                pkg = ver = None
-    (dest / "aarch64").mkdir(parents=True, exist_ok=True)
-    (dest / "aarch64" / "APKINDEX.tar.gz").write_bytes(index)
-    for n in names:
-        (dest / "aarch64" / n).write_bytes(fetch(f"{url}/aarch64/{n}"))
-    for extra in ("vera-release.rsa.pub", "index.html"):
+
+    def put(path, data):
+        (dest / path).parent.mkdir(parents=True, exist_ok=True)
+        (dest / path).write_bytes(data)
+
+    put(f"{dists}/InRelease", inrelease)
+    for extra in (f"{dists}/Release", f"{dists}/Release.gpg", "vera-archive-keyring.asc", "index.html"):
         try:
-            (dest / extra).write_bytes(fetch(f"{url}/{extra}"))
+            put(extra, fetch(f"{url}/{extra}"))
         except urllib.error.HTTPError:
             pass
+    packages = None
+    for path, sums in release_files(inrelease).items():
+        data = fetch(f"{url}/{dists}/{path}")
+        for algo, digest in sums.items():
+            if getattr(hashlib, algo)(data).hexdigest() != digest:
+                raise SystemExit(f"site-build: {path} of {url} does not match its InRelease")
+            # Acquire-By-Hash: phones may ask for the list by its checksum.
+            by_hash = Path(path).parent / "by-hash" / algo.upper() / digest
+            put(f"{dists}/{by_hash}", data)
+        put(f"{dists}/{path}", data)
+        if path.endswith("/Packages"):
+            packages = data
+    names = package_files(packages or b"")
+    for n in names:
+        put(n, fetch(f"{url}/{n}"))
     print(f"site-build: mirrored {len(names)} packages from {url}")
     return True
 
@@ -189,8 +211,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out")
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--apk", help="apk repository directory to include as apk/")
-    g.add_argument("--mirror-apk", help="URL of the live apk repository to copy into apk/")
+    g.add_argument("--apt", help="apt repository directory to include as apt/")
+    g.add_argument("--mirror-apt", help="URL of the live apt repository to copy into apt/")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     if not a.out and not a.check:
@@ -229,12 +251,12 @@ def main():
         shutil.copy2(ROOT / src, out / dst)
     # Pages runs Jekyll unless told not to; the site is plain files.
     (out / ".nojekyll").write_text("")
-    if a.apk:
-        shutil.copytree(a.apk, out / "apk")
-    elif a.mirror_apk:
+    if a.apt:
+        shutil.copytree(a.apt, out / "apt")
+    elif a.mirror_apt:
         with tempfile.TemporaryDirectory() as tmp:
-            if mirror_apk(a.mirror_apk, Path(tmp)):
-                shutil.copytree(tmp, out / "apk")
+            if mirror_apt(a.mirror_apt, Path(tmp)):
+                shutil.copytree(tmp, out / "apt")
     print(f"site-build: wrote {out} ({len(devices)} phones, {len(plans)} web install plans)")
     return 0
 

@@ -287,7 +287,7 @@ def format_report(result):
         for n in e["notes"]:
             lines.append("NOTE  " + n)
         lines.append("")
-        lines.append("tuning values (match them to the field names of the tuning file in packaging/pmos):")
+        lines.append("tuning values (match them to the field names of the tuning file in packaging/deb/libcamera/tuning):")
         if b:
             lines.append("  BlackLevel: blackLevel: %.0f      # 16-bit scale; 8-bit scale %.0f; raw %d-bit code %.0f"
                          % (b["scaled_16bit"], b["scaled_8bit"], b["bits"], b["mean_code"]))

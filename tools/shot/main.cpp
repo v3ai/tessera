@@ -130,7 +130,7 @@ void killXvfb()
 
 void messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
 {
-    // Alpine's Qt (6.12) prints "Member X of the object Y overrides a member
+    // Qt 6.12 prints "Member X of the object Y overrides a member
     // of the base object" for two components; it must not fail --strict there.
     // Nothing else is allow-listed.
     const bool upstreamNoise = type == QtWarningMsg

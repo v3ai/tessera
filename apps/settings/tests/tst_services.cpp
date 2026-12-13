@@ -431,10 +431,10 @@ private Q_SLOTS:
     // ---- System info
     void osReleaseParsing()
     {
-        const auto m = SystemInfo::parseOsRelease("# comment\nNAME=\"postmarketOS\"\nVERSION_ID=v25.06\nPRETTY_NAME='postmarketOS v25.06'\n\nbad line\n");
-        QCOMPARE(m.value("NAME"), QString("postmarketOS"));
-        QCOMPARE(m.value("VERSION_ID"), QString("v25.06"));
-        QCOMPARE(m.value("PRETTY_NAME"), QString("postmarketOS v25.06"));
+        const auto m = SystemInfo::parseOsRelease("# comment\nNAME=\"Ubuntu\"\nVERSION_ID=\"26.04\"\nPRETTY_NAME='Ubuntu 26.04 LTS'\n\nbad line\n");
+        QCOMPARE(m.value("NAME"), QString("Ubuntu"));
+        QCOMPARE(m.value("VERSION_ID"), QString("26.04"));
+        QCOMPARE(m.value("PRETTY_NAME"), QString("Ubuntu 26.04 LTS"));
         QVERIFY(!m.contains("bad line"));
     }
 

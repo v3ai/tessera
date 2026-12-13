@@ -48,7 +48,7 @@ class KitSettings : public QObject
     // which is an accessibility preference with its own (cross-fade) behaviour.
     // Env TESSERA_INSTANT_ANIMATIONS=1.
     Q_PROPERTY(bool instantAnimations READ instantAnimations WRITE setInstantAnimations NOTIFY instantAnimationsChanged)
-    // Tests on slow hosts (QEMU in the pmOS package check): TESSERA_TEST_TIMEOUT_SCALE, at least 1.
+    // Tests on slow hosts (QEMU in a package build's check): TESSERA_TEST_TIMEOUT_SCALE, at least 1.
     // Multiply test timeouts by it; like Session.timeoutScale in the shell.
     Q_PROPERTY(int timeoutScale READ timeoutScale CONSTANT)
     // Tests / gallery: -1 follow shell.conf, 0 off, 1 on (the "reduceMotion" entry of setOverride()).

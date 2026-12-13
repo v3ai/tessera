@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vera: a phone shell for mainline Linux</title>
-<meta name="description" content="Vera is a fast, gesture-driven phone interface for postmarketOS: home screen, lock screen, apps and an on-device voice assistant. Free software.">
+<meta name="description" content="Vera is a fast, gesture-driven phone interface for Ubuntu on mainline Linux phones: home screen, lock screen, apps and an on-device voice assistant. Free software.">
 <meta property="og:title" content="Vera">
 <meta property="og:description" content="A fast, gesture-driven phone interface for mainline Linux phones.">
 <meta property="og:image" content="img/hero.png">
@@ -29,7 +29,7 @@
     <div class="wrap">
       <h1>Your phone, <span class="grad">freed</span>.</h1>
       <p class="lede">Vera is a fast, gesture-driven phone interface for mainline Linux. It runs on
-        postmarketOS, with a home screen, lock screen, everyday apps and a voice assistant that
+        Ubuntu 26.04 with its own kernel, with a home screen, lock screen, everyday apps and a voice assistant that
         listens only on the phone. No accounts, no tracking, all free software.</p>
       <div class="buttons">
         <a class="button primary" href="flash.html">Install in your browser</a>
@@ -72,7 +72,7 @@
         <div class="card">
           <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></div>
           <h3>Updates without reflashing</h3>
-          <p>Every release is published to a signed package repository: <code>apk upgrade</code> brings a phone to the newest Vera.</p>
+          <p>Every release is published to a signed package repository: <code>sudo apt update &amp;&amp; sudo apt full-upgrade</code> brings a phone to the newest Vera.</p>
         </div>
         <div class="card">
           <div class="icon"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M11 18h2"/></svg></div>
@@ -98,9 +98,10 @@
   <section id="phones">
     <div class="wrap">
       <h2>Phones</h2>
-      <p class="section-lede">Vera is built for the phones postmarketOS supports. The Fairphone 4 is the
-        reference phone; phones marked <span class="pill image">image</span> get an image with every
-        release but most are still untested. Tried one?
+      <p class="section-lede">Vera images cover one phone for now: the Fairphone 4, marked
+        <span class="pill image">image</span>. Other phones wait for their own kernel. The list shows
+        the phones Vera is planned for. The Ubuntu images have not been started on a real phone yet.
+        Tried one?
         <a href="https://github.com/v3ai/tessera/issues/new?template=device-report.yml">Send a device report</a>.</p>
       <div class="phone-tools">
         <input type="search" id="phone-filter" placeholder="Search phones, makers or chips" aria-label="Search phones">
@@ -130,8 +131,8 @@
         </div>
         <div class="card">
           <h3>From the command line</h3>
-          <p>With <code>fastboot</code> from Android platform tools, or an SD card for phones that
-            start from one: the install guide explains every step.</p>
+          <p>With <code>fastboot</code> from Android platform tools: the install guide explains every
+            step.</p>
           <a class="button" href="https://github.com/v3ai/tessera/blob/main/docs/INSTALL.md">Install guide</a>
         </div>
       </div>
@@ -142,7 +143,7 @@
 <footer>
   <div class="wrap">
     <span>Vera is free software under the GPL-3.0-or-later. Not affiliated with any phone maker.</span>
-    <span><a href="https://github.com/v3ai/tessera">Source</a> · <a href="https://github.com/v3ai/tessera/releases">Releases</a> · <a href="apk/">Package repository</a></span>
+    <span><a href="https://github.com/v3ai/tessera">Source</a> · <a href="https://github.com/v3ai/tessera/releases">Releases</a> · <a href="apt/">Package repository</a></span>
   </div>
 </footer>
 <script type="module" src="js/home.js"></script>

@@ -352,7 +352,7 @@ private slots:
         QCOMPARE(BrowserEnv::mergedChromiumFlags(flags), flags);
     }
 
-    // A build chroot without a writable /dev/shm (pmbootstrap's aarch64 check): Chromium must keep
+    // A build chroot without a writable /dev/shm (an aarch64 package build under emulation): Chromium must keep
     // its shared memory elsewhere or it aborts at start.
     void chromiumAvoidsAnUnwritableShm()
     {
@@ -615,7 +615,7 @@ private:
         QByteArray out;
     };
     // The stand-in engine: prints its arguments. Not /bin/echo: the launcher passes its own argv[0]
-    // on, and a BusyBox /bin/echo (Alpine, the pmOS package build) picks its applet by argv[0], so
+    // on, and a BusyBox /bin/echo (where /bin is BusyBox) picks its applet by argv[0], so
     // it answered "applet not found" with exit 127.
     static QString fakeEngine()
     {

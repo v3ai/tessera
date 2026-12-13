@@ -16,7 +16,7 @@ every phone without anyone porting it again.
 | Capability probe (runtime) | GPU class, RAM, big cores, camera, modem, haptics, sensors | `DeviceCapabilities` |
 | Tier (derived) | defaults for blur, translucency, motion, prewarming, voice | `full` / `lite` / `minimal` |
 | Platform backend | how hardware is reached on that base | mainline (KMS, libcamera, ModemManager) vs. Halium (hwcomposer, droidmedia, ofono) |
-| Image recipe (data) | pmOS device package, kernel flavour, trimmed packages | `devices.yaml` → `packaging/pmos/build-images.sh` |
+| Image recipe (data) | kernel directory, device directory (firmware, boot settings) | `devices.yaml` `image` / `kernel` → `packaging/devices/<device>/`, `packaging/image/build-image.sh` |
 
 Everything else — shell, apps, gestures, settings, services — is shared, so a fix or feature lands
 once in `main` and every phone gets it in the next build.
@@ -25,16 +25,19 @@ once in `main` and every phone gets it in the next build.
 
 | Family | Base | What a new phone costs |
 |---|---|---|
-| A | postmarketOS, own device package | a profile + an entry in `devices.yaml` |
-| B | postmarketOS generic SoC image (`qcom-msm8916`, `qcom-msm8953`, `qcom-sm7150`, ...) | same; one image serves many phones, the profile is picked at runtime from the device-tree `compatible` |
-| C | archived postmarketOS port | revive the device package upstream in pmaports first, then as A |
+| A | mainline kernel, a postmarketOS device package exists | a profile + an entry in `devices.yaml`; an image needs a kernel and a device directory |
+| B | mainline kernel, a postmarketOS generic SoC package exists (`qcom-msm8916`, `qcom-msm8953`, `qcom-sm7150`, ...) | same; one kernel serves many phones, the profile is picked at runtime from the device-tree `compatible` |
+| C | port archived in postmarketOS | revive it first (kernel and device tree), then as A |
 | D | Halium (Android vendor kernel: FuriLabs, Volla, Xperia, ...) | needs the Halium platform backend once; then as A |
-| E | mainline Linux without a pmOS port | a pmaports device package (upstreamed), then as A |
+| E | mainline Linux without a postmarketOS port | a kernel config and device tree first, then as A |
 | F | not feasible (no Qt 6 capable CPU/RAM/GPU path) | not ported |
 
-Device packages and kernels come from postmarketOS. Vera does not fork them: device fixes go to
-pmaports upstream. A short-lived override may live in `packaging/pmos/overrides/<pkg>/` with a
-comment naming the upstream merge request it waits for; it is removed when that lands.
+Vera's images are Ubuntu 26.04 with our own kernel (docs/OS-BASE.md) and cover one phone, the
+Fairphone 4 (`image:` in `devices.yaml`). Every other phone waits for its own kernel directory
+(`packaging/kernel/`) and device directory (`packaging/devices/`). The `pmos` data of each census
+entry says where postmarketOS keeps that phone's kernel and definitions; copy what is needed, pin
+the sources and note origin and licence in the phone's `ORIGIN.md`. Nothing is promised for the
+other phones, and no date.
 
 ## How a change ripples
 
@@ -47,7 +50,7 @@ is green has been exercised for every phone class, not only the FP4.
 | Rendering, blur, animation | per tier | tests run per tier; `minimal` runs with `QT_QUICK_BACKEND=software`, the path phones without a GPU driver take |
 | A hardware service (camera, modem, audio, haptics, sensors) | phones with that hardware | backend interface + mock + "absent" backend; the UI must handle "absent" (tested); real backends are tested on phones |
 | A device profile | that phone (or its SoC image) | `scripts/devices-check.py` schema + invariants test (logical width 320–430 pt, cutout inside the panel, ...) |
-| `postmarketos-ui-tessera` / packaging | all images | package build on the native arm64 runner; image matrix on tags |
+| `packaging/deb`, `packaging/image` | all images | package build in the `ubuntu:26.04` container on the native arm64 runner; image build on tags |
 | `devices.yaml` | docs, CI matrix, images | `devices-check.py`; `DEVICES.md` regenerated |
 
 Standing guards that stop single-device assumptions from creeping back in:
@@ -77,17 +80,17 @@ TESSERA_FAKE_CAPS=tier=minimal,modem=0 scripts/run-dev.sh # pretend to be a weak
 
 ```
 tag vX.Y.Z on main
-  └─ CI (native arm64): build packages once ── ctest on aarch64
-       ├─ image matrix: one image per device / SoC image (families A, B, later D)
+  └─ CI (native arm64, ubuntu:26.04): build packages once ── ctest on aarch64
+       ├─ image matrix: one image per phone with an `image` in devices.yaml
        │    vera-X.Y.Z-<device>.img.zst + SHA256SUMS on the GitHub release
-       └─ signed apk repository (stable channel)
-            └─ installed phones: `apk upgrade` (and later Settings > Software Update)
+       └─ signed apt repository (suite resolute)
+            └─ installed phones: `sudo apt update && sudo apt full-upgrade` (and later Settings > Software Update)
 ```
 
-- Packages are device-independent (aarch64 + noarch), so every phone runs the same build of Vera;
+- Packages are device-independent (arm64 + all), so every phone runs the same build of Vera;
   only the image recipe differs. Most updates reach phones through the repository, not reflashing.
-- Channels: `stable` (tags) and `edge` (main, opt-in for testers).
-- The pmaports revision is pinned per release, so an image can be rebuilt bit-for-bit later.
+- Sources of kernels and third-party packages are pinned by checksum (`sources` files), so an
+  image can be rebuilt later. docs/RELEASING.md has the details.
 
 ## Device status and testers
 
@@ -105,7 +108,7 @@ re-checks every release). Optional `maintainers` lists testers for that phone.
 ## Order of work
 
 1. Census (`devices.yaml`), profile defaults + capabilities + tiers, device lint.
-2. Image matrix (native arm64 CI) + signed apk repository.
+2. Image matrix (native arm64 CI) + signed apt repository.
 3. Profiles for families A and B; screenshot matrix in CI; first multi-device pre-release.
 4. Halium platform backend (family D) — Qt 6 on hwcomposer, ofono, droidmedia; Debian packaging.
 5. Revive family C ports upstream as testers turn up.

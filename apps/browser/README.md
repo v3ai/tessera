@@ -101,7 +101,7 @@ that. So the app is two programs and a launch is normally a window map:
 * Mock mode, screenshots (`TESSERA_APP_SHOT`) and `TESSERA_BROWSER_KEEPALIVE=0` always run the
   engine as a process of their own, with no socket; `--background` does nothing there.
 * The engine executable links the app library with `--no-as-needed`. With `--as-needed` (the
-  default on Alpine and Ubuntu) the library was dropped from the executable and loaded with the
+  default on Ubuntu) the library was dropped from the executable and loaded with the
   QML module, after `QGuiApplication` existed, so `QtWebEngineQuick::initialize()` and the
   Chromium switches came too late (Qt warned about it).
 
@@ -183,7 +183,7 @@ engine's desktop agent. Both engines implement the same contract, documented at 
 `PageView.qml` (navigation, progress, scroll, find, zoom, desktop mode, history lists, reader HTML,
 certificate / permission requests). Everything above them is exercised by the tests. The
 development host has no QtWebEngine, so `WebPane.qml` / `WebProfiles.qml` are not compiled there;
-`tst_webengine.cpp` exercises them wherever the app is built with QtWebEngine (the pmOS package
+`tst_webengine.cpp` exercises them wherever the app is built with QtWebEngine (the package build's
 check), and they were checked against the phone's QtWebEngine 6.14 (aarch64, under qemu-user).
 
 ### Profiles and views (the 6.14 start-up crash)

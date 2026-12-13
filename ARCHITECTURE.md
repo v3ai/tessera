@@ -1,12 +1,12 @@
 # Tessera architecture
 
-Tessera is a phone shell for postmarketOS: one process that is both the Wayland
+Tessera is a phone shell for Ubuntu on phones: one process that is both the Wayland
 compositor and the whole system UI (home screen, lock screen, status bar,
 control center, notifications, keyboard, ...). Look and feel are inspired by
 the big commercial phone UIs; every pixel, icon, sound and line of code here is
 our own (see "Legal" in AGENTS.md).
 
-Target devices: Linux phones (postmarketOS and mainline). The design canvas is 393x851 logical points
+Target devices: Linux phones (mainline kernel). The design canvas is 393x851 logical points
 (the `reference` profile: 1080x2340 at 2.75x, the Fairphone 4's panel); other phones get their own profile
 or an auto-derived one, see "Devices" below.
 
@@ -204,7 +204,7 @@ One codebase, many phones; differences are data and probes, never device checks 
 (docs/DEVICE.md has the details and the profile schema).
 
 - **Profile** (`Session.device`): screen geometry and physical facts (scale, cutout, corners, volume
-  keys). Chosen by `TESSERA_DEVICE`, `/etc/tessera/device`, the pmOS codename, or the device-tree
+  keys). Chosen by `TESSERA_DEVICE`, `/etc/tessera/device`, a postmarketOS device codename (`deviceinfo`, when a phone has one), or the device-tree
   `compatible` strings; a profile may be partial (the rest is derived from the panel), and a phone without
   one runs on the derived "auto" profile. Tests and mock runs use `reference`.
 - **Capabilities** (`DeviceCapabilities`): what the phone has, probed at startup (cheap sysfs/procfs reads

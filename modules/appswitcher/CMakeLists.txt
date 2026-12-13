@@ -54,7 +54,7 @@ if(TESSERA_BUILD_TESTS)
         "curve-side|browser,notes")
     # Label "timing": the outcome depends on wall-clock time between the scripted events, so
     # only a host that delivers them in real time can run them (`ctest -LE timing` elsewhere,
-    # e.g. under QEMU in the pmOS package check):
+    # e.g. under QEMU in a package build's check):
     #   release velocity decides the target:  flick-home, medium-flick, home-flick, arc-right,
     #                                         close-card, hard-stop (decay after a 70 ms stop)
     #   a short pause or tap window decides:  relaunch (60 ms), tap-stop (40 ms), quick-grab (30 ms)

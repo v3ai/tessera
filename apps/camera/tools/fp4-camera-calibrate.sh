@@ -50,7 +50,7 @@ done
 
 have() { command -v "$1" >/dev/null 2>&1; }
 say() { printf '%s\n' "$*"; }
-have cam || { say "cam not found (apk add libcamera-tools)"; exit 2; }
+have cam || { say "cam not found (sudo apt install libcamera-tools)"; exit 2; }
 mkdir -p "$out" || exit 2
 manifest="$out/manifest.ini"
 total=$((settle + keep))
@@ -70,7 +70,7 @@ grep -q -e '--metadata' "$out/cam-help.txt" && meta_opt="--metadata"
     echo "date = $(date 2>/dev/null)"
     echo "device = $(tr -d '\0' < /sys/firmware/devicetree/base/model 2>/dev/null)"
     echo "kernel = $(uname -r)"
-    echo "libcamera = $(have apk && apk info -v 2>/dev/null | grep -E '^libcamera-[0-9]' | head -n 1)"
+    echo "libcamera = $(have dpkg-query && dpkg-query -W -f='${Package} ${Version}\n' 'libcamera0*' 2>/dev/null | head -n 1)"
     echo "settle_frames = $settle"
     echo "cam_metadata_option = ${meta_opt:-none}"
 } > "$manifest"

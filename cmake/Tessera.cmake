@@ -25,7 +25,7 @@
 #   tessera_<name>plugin   QML plugin + qmldir in build/qml/Tessera/<Name>/
 #   tessera_<name>_qmllint qmllint target (cmake --build build --target tessera_<name>_qmllint)
 
-# Input method of the test processes. The pmOS package check sets "none" under QEMU, where the
+# Input method of the test processes. The package build's check sets "none" under QEMU, where the
 # virtual keyboard's Hunspell input method drops all but the first synthetic key of a keyClick
 # sequence. Tests of the keyboard itself use TESSERA_TEST_VKB_ENV, which always has it.
 set(TESSERA_TEST_IM_MODULE "qtvirtualkeyboard" CACHE STRING "QT_IM_MODULE for tests (qtvirtualkeyboard or none)")

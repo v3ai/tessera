@@ -32,7 +32,7 @@ blocking D-Bus calls, helper processes (`tessera_seam_*` in `build/tests`).
 ## 2. Music -> shell Media
 
 Since 0.7.6 Music is [v3ai/music](https://github.com/v3ai/music), a prebuilt AppImage
-(`packaging/pmos/tessera-app-music`); it exports MPRIS2 itself (audio_service_mpris) from inside
+(`packaging/deb/tessera-app-music`); it exports MPRIS2 itself (audio_service_mpris) from inside
 the AppImage sandbox, which shares the session bus. There is no seam test any more: the app is not
 built here. The shell side (`Media` against a fake MPRIS player) is in
 `modules/services/tests/tst_systembackends.cpp`. What follows describes the former built-in app

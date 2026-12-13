@@ -87,7 +87,7 @@ if have media-ctl; then
     for m in /dev/media*; do run 10 media-ctl -d "$m" -p; done
     say "(media graph above in report.txt)"
 else
-    skip "media-ctl is not installed (apk add v4l-utils for the full media graph)"
+    skip "media-ctl is not installed (sudo apt install v4l-utils for the full media graph)"
 fi
 say "dmesg (camera lines):"
 if dmesg >/dev/null 2>&1; then
@@ -125,9 +125,9 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 head1 "3 libcamera"
-if have apk; then
-    say "packages: $(apk info -e libcamera libcamera-ipa libcamera-gstreamer libcamera-tools pipewire-spa-libcamera 2>/dev/null | tr '\n' ' ')"
-    say "versions: $(apk info -v 2>/dev/null | grep -E '^(libcamera|linux-postmarketos|gst-plugins-base|qt6-qtmultimedia|tessera-app-camera)-[0-9]' | tr '\n' ' ')"
+if have dpkg-query; then
+    # installed packages (status "ii") with their versions
+    say "packages: $(dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 'libcamera*' 'gstreamer1.0-libcamera' 'pipewire-libcamera' 'linux-image-*' 'gstreamer1.0-plugins-base' 'libqt6multimedia6' 'tessera-app-camera' 2>/dev/null | awk '$1 == "ii" { print $2 "=" $3 }' | tr '\n' ' ')"
 fi
 ncam=0
 if have cam; then
@@ -167,14 +167,14 @@ if have cam; then
         i=$((i + 1))
     done
 else
-    fail "cam is not installed (apk add libcamera-tools)"
+    fail "cam is not installed (sudo apt install libcamera-tools)"
 fi
 
 # ---------------------------------------------------------------------------------------------
 head1 "4 GStreamer"
 if have gst-inspect-1.0 && have gst-launch-1.0; then
     if gst-inspect-1.0 libcamerasrc >/dev/null 2>&1; then pass "libcamerasrc is installed"
-    else fail "GStreamer has no libcamerasrc (apk add libcamera-gstreamer)"; fi
+    else fail "GStreamer has no libcamerasrc (sudo apt install gstreamer1.0-libcamera)"; fi
     if have gst-device-monitor-1.0; then
         run 20 gst-device-monitor-1.0 Video/Source
         say "(device list with caps and properties in report.txt)"
@@ -209,13 +209,13 @@ if have gst-inspect-1.0 && have gst-launch-1.0; then
         say "PipeWire camera nodes: $(pw-cli ls Node 2>/dev/null | grep -c -i 'libcamera')"
     fi
 else
-    fail "gst-launch-1.0 / gst-inspect-1.0 are not installed (apk add gstreamer-tools)"
+    fail "gst-launch-1.0 / gst-inspect-1.0 are not installed (sudo apt install gstreamer1.0-tools)"
 fi
 
 # ---------------------------------------------------------------------------------------------
 head1 "5 the Camera app"
 log=""
-for f in "$HOME/.local/state/tinydm.log" "$HOME/.local/state/tessera/session.log"; do
+for f in "$HOME/.local/state/tessera/session.log"; do
     [ -r "$f" ] && grep -q 'tessera.camera' "$f" 2>/dev/null && log="$f"
 done
 if [ -n "$log" ]; then

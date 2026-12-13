@@ -12,7 +12,8 @@ ctest `legal.device_literals` keeps it that way. The Fairphone 4 bring-up notes 
 1. `--device <name|path.json>` or `TESSERA_DEVICE` (`session.conf` can set it);
 2. `/etc/tessera/device` (one word, an administrator's choice);
 3. the postmarketOS codename (`deviceinfo_codename` in `/usr/share/deviceinfo/deviceinfo`, else
-   `/etc/deviceinfo`), when a profile of that name exists;
+   `/etc/deviceinfo`), when such a file exists (Vera's own images do not have one) and a profile of
+   that name exists;
 4. the device-tree board: the strings of `/proc/device-tree/compatible` (most specific first) are matched
    against each profile's optional `compatible` list. This is how the generic SoC images (one image for
    many phones, e.g. qcom-msm8916) find the right profile;
@@ -208,7 +209,7 @@ and fed back into `modules/core/assets/devices/fairphone-fp4.json`.
 
 | | |
 |---|---|
-| postmarketOS device | `fairphone-fp4` (SoC SM7225 / Snapdragon 750G, Adreno 619, mainline kernel with msm DRM + freedreno) |
+| Profile / image | `fairphone-fp4` (SoC SM7225 / Snapdragon 750G, Adreno 619, mainline kernel with msm DRM + freedreno) |
 | Panel | 1080 x 2340, ~410 ppi, 60 Hz |
 | Shell scale | 2.75 -> 393 x 851 logical points (profile `fairphone-fp4`) |
 | Client buffer scale | `wl_output.scale = 3` (clients render 3x, we downsample to 2.75). App windows are configured in surface units: 393 x 807 pt * 2.75 / 3 = **360 x 740** (fullscreen 360 x 780), so their 1080 px wide buffers map 1:1 to the panel (ctest `shell.nested_client_hidpi`) |
@@ -253,13 +254,11 @@ volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
 
 ### Bring-up checklist
 
-1. **Build and install**: `pmbootstrap` with `packaging/pmos/tessera` and
-   `packaging/pmos/postmarketos-ui-tessera` copied into your pmaports checkout,
-   `packaging/pmos/build-local.sh`, then `pmbootstrap install --add postmarketos-ui-tessera`; see docs/INSTALL-FP4.md.
-   Faster iteration: `pmbootstrap build tessera --src=<this repo>` then
-   `pmbootstrap sideload tessera`.
+1. **Build and install**: flash the image (docs/INSTALL-FP4.md), or build the packages with
+   `packaging/deb/build.sh packaging/deb/tessera` (docs/HOST-DEPS.md) and install the `.deb`
+   files on the phone with `sudo apt install ./tessera_*.deb`.
 2. **Get a shell over USB** (`ssh user@172.16.42.1`), stop the session
-   (`sudo systemctl stop tinydm`), run tessera by hand from a VT with the
+   (`sudo systemctl stop vera-session`), run tessera by hand from a VT with the
    command above and watch the log.
 3. **DRM output**: if eglfs picks the wrong connector or mode, write
    `/etc/tessera/kms.json` with `{"device": "/dev/dri/card0", "outputs": [{"name": "DSI-1", "mode": "1080x2340"}]}`
@@ -304,8 +303,8 @@ volume). Keys arrive as `Qt::Key_PowerOff`/`Key_PowerDown`,
 
 ### Session permissions
 
-eglfs needs DRM master and read access to `/dev/input/*`. The pmOS UI package
-starts Tessera through tinydm as the logged-in user, whose elogind session on
+eglfs needs DRM master and read access to `/dev/input/*`. `vera-session.service`
+starts Tessera as `user` on tty7 through PAM, so its systemd-logind session on
 the active VT grants both. When running by hand over SSH, run from the
 physical VT (or `sudo -u user` with the user in `video` and `input` groups).
 

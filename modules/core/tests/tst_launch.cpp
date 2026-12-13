@@ -172,7 +172,7 @@ private Q_SLOTS:
                  QStringLiteral("poweroff"));
     }
 
-    // Alpine / postmarketOS: sh, echo, cat, nohup, timeout and poweroff are all links to one
+    // BusyBox systems: sh, echo, cat, nohup, timeout and poweroff are all links to one
     // busybox binary. A link runs the applet of its own name, so "echo reboot" is echo and
     // "sh -c 'echo poweroff'" runs echo; only the power applets themselves are refused.
     void busyboxLayout_data()

@@ -5,7 +5,7 @@
 // the shell, so "nothing to show" must mean "nothing runs".
 //
 // Each test prints its numbers as "idle: <what> = <n>" (the before/after table in
-// packaging/pmos/README.md, "Device tuning", comes from these lines).
+// docs/DEVICE-TUNING.md, comes from these lines).
 #include <QDBusObjectPath>
 #include <QFile>
 #include <QProcess>

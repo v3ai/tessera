@@ -1,26 +1,28 @@
 # Installing Vera
 
-Every release has images for each phone in `packaging/devices/devices.yaml` that the build
-supports (docs/RELEASING.md). Phones that share a chip share one generic image: the release
-file is named after the pmbootstrap device (`qcom-msm8953`, ...), not after the phone. The phone
-list on the website (https://v3ai.github.io/tessera/#phones) shows which image a phone uses.
+Vera's images are Ubuntu 26.04 (arm64) with our own kernel (docs/OS-BASE.md). Today there is
+one image: the Fairphone 4 (docs/INSTALL-FP4.md). Other phones wait for their own kernel; the
+phone list on the website (https://v3ai.github.io/tessera/#phones) shows which phones have an
+image.
 
-Most phones are untested: they get an image because postmarketOS supports them, but nobody has
-started Vera on one yet. The Fairphone 4 is the reference phone (docs/INSTALL-FP4.md). If you
-try another one, please
-[send a device report](https://github.com/v3ai/tessera/issues/new?template=device-report.yml).
+**The Ubuntu images have not been started on a real phone yet.** The first person to try one may
+find that it does not boot. If it does or does not,
+please [send a device report](https://github.com/v3ai/tessera/issues/new?template=device-report.yml).
+
+**A phone that already runs an earlier Vera (the postmarketOS-based images) must be flashed again.**
+There is no upgrade from those images to the Ubuntu ones, and flashing erases the phone: back up
+what you want to keep first.
 
 Installing erases the phone. Back up first.
 
 ## The easy way: the web installer
 
 https://v3ai.github.io/tessera/flash.html installs Vera from Chrome or Edge over USB
-(docs/WEB-INSTALLER.md). It lists every phone with a release image; the ones it can't install
-yet are shown with their files and how to install them instead.
+(docs/WEB-INSTALLER.md). It lists every phone with a release image.
 
 ## By hand, with fastboot
 
-You need `fastboot` (Android platform tools, `android-tools` on Linux) and `zstd`.
+You need `fastboot` (Android platform tools, `fastboot` on Ubuntu) and `zstd`.
 
 1. **Unlock the bootloader** the way the phone maker describes (usually: enable OEM unlocking in
    Developer options, then `fastboot flashing unlock` or `fastboot oem unlock`). Unlocking
@@ -35,31 +37,17 @@ You need `fastboot` (Android platform tools, `android-tools` on Linux) and `zstd
 3. **Start the phone in fastboot mode** (with Android running: `adb reboot bootloader`;
    otherwise a button combination, usually Volume Down and Power while it is off) and check
    that `fastboot devices` lists it.
-4. **Flash**, depending on the files the release has for the device:
-
-   **`-boot.img` and `.img`** (most phones):
+4. **Flash** the boot image and the system. The system file is an Android sparse image, which
+   `fastboot` sends in pieces. The exact partitions are in `packaging/devices/flash.json`; for
+   the Fairphone 4:
    ```sh
-   fastboot flash boot     vera-X.Y.Z-<device>-boot.img
-   fastboot flash userdata vera-X.Y.Z-<device>.img
+   fastboot --set-active=a
+   fastboot erase dtbo_a
+   fastboot flash boot_a   vera-X.Y.Z-fairphone-fp4-boot.img
+   fastboot flash userdata vera-X.Y.Z-fairphone-fp4.img
    fastboot reboot
    ```
-   This is what `pmbootstrap flasher flash_kernel` and `flash_rootfs` do. On A/B phones
-   `fastboot` writes the active slot's boot partition.
-
-   **`-lk2nd.img` and `.img`** (generic Qualcomm images such as `qcom-msm8953`): lk2nd is a
-   small boot loader that starts the system from userdata.
-   ```sh
-   fastboot flash boot     vera-X.Y.Z-<device>-lk2nd.img
-   fastboot flash userdata vera-X.Y.Z-<device>.img
-   fastboot reboot
-   ```
-
-   **Only `.img`, phone with a microSD slot that starts from it** (PinePhone, PinePhone Pro):
-   write the image to a card (`dd if=vera-X.Y.Z-<device>.img of=/dev/sdX bs=4M status=progress`,
-   or GNOME Disks / balenaEtcher) and start the phone with the card in.
-
-   Other phones (a separate boot loader, Unisoc `super` partitions, NXP `uuu`): the web installer
-   shows a note for each, and the phone's postmarketOS wiki page has the details.
+   docs/INSTALL-FP4.md has the details.
 
 ## If the phone comes back to fastboot
 
@@ -68,8 +56,8 @@ You need `fastboot` (Android platform tools, `android-tools` on Linux) and `zstd
   (docs/INSTALL-FP4.md). On A/B phones: `fastboot erase dtbo_a` (or `dtbo_b`, the active slot of
   `fastboot getvar current-slot`), on others `fastboot erase dtbo`. Going back to Android later
   means flashing the maker's factory image anyway.
-- **Disable verified boot** if the bootloader refuses the boot image:
-  `pmbootstrap flasher flash_vbmeta` writes a vbmeta image with verification disabled
+- **Disable verified boot** if the bootloader refuses the boot image: write a vbmeta image with
+  verification disabled
   (`avbtool make_vbmeta_image --flags 2 --padding_size 4096 --output vbmeta-disabled.img`, then
   `fastboot flash vbmeta vbmeta-disabled.img`).
 - **After a failed boot**, `fastboot reboot bootloader` before trying again.
@@ -78,6 +66,12 @@ Then tell us what happened, with a device report, so the next person doesn't hav
 
 ## First start
 
-The first start takes about a minute. User `user`, password **`147147`** (also the lock screen
-passcode until you choose your own in setup). See the "First boot" section of
-docs/INSTALL-FP4.md for SSH over USB, the clock and other details; they apply to every phone.
+The first start takes about a minute: the root file system grows to fill the partition. User
+`user`, password **`147147`** (also the lock screen passcode until you choose your own in
+setup). See the "First boot" section of docs/INSTALL-FP4.md for SSH over USB, the clock and other
+details.
+
+## Updates
+
+A phone running Vera on Ubuntu updates with `sudo apt update && sudo apt full-upgrade`; the
+signed repository is `https://v3ai.github.io/tessera/apt` (docs/OS-BASE.md).

@@ -11,7 +11,7 @@
 # passes `foot --check-config`.
 set -u
 launcher="$1"
-SH="${3:-/bin/sh}" # shell that runs the launcher, e.g. "busybox sh" (the device shell)
+SH="${3:-/bin/sh}" # shell that runs the launcher, e.g. "busybox sh"
 ini="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp:?}"' EXIT

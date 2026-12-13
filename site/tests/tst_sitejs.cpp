@@ -165,7 +165,7 @@ private Q_SLOTS:
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(data);
         f.close();
-        // The release settings: build-images.sh compresses with -19 -T0.
+        // The release settings: the image build compresses with -19 -T0.
         QCOMPARE(QProcess::execute(zstdTool, {QStringLiteral("-q"), QStringLiteral("-19"), QStringLiteral("-T0"), QStringLiteral("-f"),
                                               f.fileName(), QStringLiteral("-o"), dir.filePath(QStringLiteral("x.zst"))}), 0);
         QFile z(dir.filePath(QStringLiteral("x.zst")));
