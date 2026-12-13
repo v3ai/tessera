@@ -67,7 +67,7 @@ jobs:
           ONLY: ${{ inputs.only || 'all' }}
         run: |
           # tessera-phone needs it, after hours of building
-          case "$ONLY" in all|tessera)
+          case "$ONLY" in all)
             [ -s packaging/apt/vera-archive-keyring.asc ] || {
               echo "::error::no packaging/apt/vera-archive-keyring.asc (docs/RELEASING.md, One-time setup)"; exit 1; } ;;
           esac
@@ -287,8 +287,11 @@ jobs:
           SUFFIX: ${{ needs.plan.outputs.suffix }}
         run: |
           ls out/deb > out/parts.txt
+          # tessera-phone carries the repository's public key; "plan" insists on it for images
+          phone=packaging/deb/tessera-phone
+          [ -s packaging/apt/vera-archive-keyring.asc ] || { phone=; echo "::warning::no repository key yet: tessera-phone is not built"; }
           packaging/deb/build.sh --out out/deb --work out/work --version-suffix "$SUFFIX" \
-            packaging/deb/tessera packaging/deb/tessera-phone 2>&1 | tee out/build.log
+            packaging/deb/tessera $phone 2>&1 | tee out/build.log
           # only what was built here goes into this job's artifact
           mkdir out/new
           for f in out/deb/*.deb; do
