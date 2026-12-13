@@ -49,7 +49,8 @@ fi
 # Source directories are relative to where the script was started.
 sources=
 for d in "$@"; do
-	[ -f "$d/debian/control" ] && [ -f "$d/version" ] || { echo "not a source directory: $d" >&2; exit 2; }
+	# debian/ may come from a pinned download (prepare.sh)
+	[ -f "$d/version" ] || { echo "not a source directory: $d" >&2; exit 2; }
 	sources="$sources $(cd "$d" && pwd)"
 done
 mkdir -p "$out" "$work"
@@ -127,8 +128,15 @@ for src in $sources; do
 		sh prepare.sh
 	fi
 
+	[ -f debian/control ] || { echo "$name: no debian/control" >&2; exit 1; }
+	version=$(sed -n '1p' "$src/version")
+	# Our own files must not be in the source tree during the build: with it in the include
+	# path, "version" is what C++ gets for <version>.
+	for file in version sources prepare.sh; do
+		if [ -f "$file" ] && cmp -s "$file" "$src/$file"; then rm "$file"; fi
+	done
+
 	# debian/changelog
-	version=$(sed -n '1p' version)
 	case "$version" in
 	*@PROJECT@*)
 		[ -n "$project_version" ] || { echo "no project version in CMakeLists.txt" >&2; exit 1; }
