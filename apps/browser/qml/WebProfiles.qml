@@ -29,12 +29,9 @@ QtObject {
     property string desktopAgent: ""
     property string mobileAgent: ""
 
-    // The engine view of a tab. Made here so that it lives in this context (see WebPage.qml); `pane`
-    // owns it. `profile` is an initial property: it is there before the view completes.
-    readonly property Component _page: Component { WebPage {} }
-    function createPage(pane, profile) {
-        return _page.createObject(pane, { pane: pane, profile: profile })
-    }
+    // The engine view of a tab. It is declared here so that it lives in this context (see
+    // WebPage.qml); the pane that creates one owns it.
+    readonly property Component page: Component { WebPage {} }
 
     // Names chosen for in-flight downloads (the file only appears once writing starts).
     property var _reserved: ({})

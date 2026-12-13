@@ -36,7 +36,12 @@ Item {
     function _ensureView() {
         if (view || !profile)
             return
-        view = profiles.createPage(root, profile)
+        view = profiles.page.createObject(root, { pane: root, profile: profile })
+        // Not as `settings.x: ...` group properties: those are applied while the view is built
+        // and initialise the default profile before ours is in place.
+        view.settings.javascriptCanOpenWindows = false
+        view.settings.fullScreenSupportEnabled = false
+        view.settings.pluginsEnabled = false
         BrowserEnv.trace("view-created")
         if (_pendingUrl !== "") {
             const u = _pendingUrl
@@ -143,6 +148,31 @@ Item {
         if (view.lifecycleState !== want && view.lifecycleState !== WebEngineView.LifecycleState.Discarded)
             view.lifecycleState = want
     }
+    Timer {
+        id: dumpTimer
+        interval: 2500                           // chrome:// pages fill themselves in after the load
+        onTriggered: if (root.view) root.view.runJavaScript(
+            "(function(){var t='';var w=function(n){if(n.shadowRoot)w(n.shadowRoot);for(var c=n.firstChild;c;c=c.nextSibling)"
+            + "{if(c.nodeType===3)t+=c.nodeValue;else if(c.nodeType===1&&c.tagName!=='STYLE'&&c.tagName!=='SCRIPT'){w(c);"
+            + "if(/^(DIV|LI|TR|H[1-6]|P|BR)$/.test(c.tagName))t+='\\n'}}};w(document.body);"
+            + "return t.replace(/[ \\t]+/g,' ').replace(/\\n\\s*/g,'\\n').slice(0,6000)})()",
+            WebEngineScript.ApplicationWorld, function (text) { BrowserEnv.trace("text\n" + text) })
+    }
+    // Trace mode: the page's own paint times (first paint, first contentful paint), on our clock.
+    function _tracePaint(v) {
+        v.runJavaScript("(function(){var p=performance.getEntriesByType('paint'),o={origin:performance.timeOrigin};"
+                        + "for(var i=0;i<p.length;i++)o[p[i].name]=p[i].startTime;return JSON.stringify(o)})()",
+                        WebEngineScript.ApplicationWorld, function (json) {
+            const o = JSON.parse(json || "{}")
+            if (o["first-contentful-paint"] === undefined) {
+                Qt.callLater(root._tracePaint, v)
+                return
+            }
+            BrowserEnv.traceAt("first-paint", o.origin + o["first-paint"])
+            BrowserEnv.traceAt("first-contentful-paint", o.origin + o["first-contentful-paint"])
+            BrowserEnv.traceScenario(v)
+        })
+    }
     function goForward() { if (view) view.goForward() }
 
     function _kindOfFeature(feature) {
@@ -172,6 +202,56 @@ Item {
     Connections {
         target: root.view
         ignoreUnknownSignals: true
+        function onFindTextFinished(result) {
+            root.findMatches = result.numberOfMatches
+            root.findCurrent = result.activeMatch
+        }
+        function onLoadingChanged(info) {
+            const view = root.view
+            if (info.status === WebEngineView.LoadStartedStatus) {
+                root.article = null
+                BrowserEnv.trace("load-started")
+            } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                if (BrowserEnv.tracing) {
+                    BrowserEnv.trace("load-finished")
+                    root._tracePaint(view)
+                    // TESSERA_BROWSER_TRACE=2: also the page's text, e.g. of chrome://gpu, to
+                    // read the engine's own GPU report on a phone without a keyboard.
+                    if (BrowserEnv.traceLevel >= 2)
+                        dumpTimer.restart()
+                }
+                root.loadFinished(view.url.toString(), view.title)
+                // Reader detection: read the markup in an isolated world (page scripts cannot see
+                // or change this call) and extract natively.
+                const u = view.url.toString()
+                view.runJavaScript("document.documentElement.outerHTML", WebEngineScript.ApplicationWorld, function (html) {
+                    if (view.url.toString() === u && typeof html === "string")
+                        root.article = ReaderExtractor.extract(html, u)
+                })
+            }
+        }
+        function onCertificateError(error) {
+            // Keep the request open while the interstitial asks (defer), then accept or reject it.
+            error.defer()
+            root.certificateError({
+                host: UrlUtil.displayHost(error.url.toString()) || error.url.toString(),
+                url: error.url.toString(),
+                description: error.description,
+                overridable: error.overridable,
+                accept: function () { error.acceptCertificate() },
+                reject: function () { error.rejectCertificate() }
+            })
+        }
+        function onNavigationRequested(request) {
+            const u = request.url.toString()
+            if (!BrowserEnv.isExternalScheme(u))
+                return
+            if (typeof request.reject === "function")
+                request.reject()
+            else
+                request.action = WebEngineNavigationRequest.IgnoreRequest
+            root.externalUrlRequested(u)
+        }
         function onPermissionRequested(permission) {
             const kind = root._kindOfPermission(permission)
             if (kind === "") {

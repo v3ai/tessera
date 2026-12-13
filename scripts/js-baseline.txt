@@ -19,7 +19,7 @@
 7 apps/browser/qml/TabOverview.qml
 2 apps/browser/qml/Toast.qml
 1 apps/browser/qml/ToolButton.qml
-39 apps/browser/qml/WebPane.qml
+38 apps/browser/qml/WebPane.qml
 8 apps/browser/qml/WebProfiles.qml
 22 apps/calculator/qml/CalcEngine.qml
 3 apps/calculator/qml/CalcKey.qml
