@@ -8,7 +8,6 @@
 #include <array>
 #include <cerrno>
 #include <cmath>
-#include <span>
 
 #include <sys/mman.h>
 
@@ -52,9 +51,9 @@ QString locationName(std::optional<int32_t> loc)
     if (!loc)
         return QStringLiteral("unknown");
     switch (*loc) {
-    case properties::LocationFront: return QStringLiteral("front");
-    case properties::LocationBack: return QStringLiteral("back");
-    case properties::LocationExternal: return QStringLiteral("external");
+    case properties::CameraLocationFront: return QStringLiteral("front");
+    case properties::CameraLocationBack: return QStringLiteral("back");
+    case properties::CameraLocationExternal: return QStringLiteral("external");
     default: return QString::number(*loc);
     }
 }
@@ -122,7 +121,7 @@ void LibcameraSource::probe()
             continue;
         }
         const auto loc = cam->properties().get(properties::Location);
-        if (loc && *loc == properties::LocationFront) {
+        if (loc && *loc == properties::CameraLocationFront) {
             chosen = cam;
             break;
         }
@@ -134,11 +133,9 @@ void LibcameraSource::probe()
         quint64 best = 0;
         for (const std::shared_ptr<Camera> &cam : cm->cameras()) {
             const auto loc = cam->properties().get(properties::Location);
-            if (loc && *loc == properties::LocationBack)
+            if (loc && *loc == properties::CameraLocationBack)
                 continue;
-            // libcamera 0.8 describes the array as a Rectangle (PixelArrayArea); there is no
-            // PixelArraySize any more.
-            const auto px = cam->properties().get(properties::PixelArrayArea);
+            const auto px = cam->properties().get(properties::PixelArraySize);
             const quint64 area = px ? quint64(px->width) * px->height : 0;
             if (area > 0 && (best == 0 || area < best)) {
                 best = area;
@@ -287,7 +284,7 @@ FrameSource::OpenResult LibcameraSource::start()
         const int64_t hiMax = it->second.max().get<int64_t>();
         const int64_t hi = std::max<int64_t>(lo, hiMax > 0 ? std::min<int64_t>(hiMax, 66666) : 66666);
         const std::array<int64_t, 2> limits = {lo, hi};
-        m_aeControls->set(controls::FrameDurationLimits, std::span<const int64_t, 2>(limits));
+        m_aeControls->set(controls::FrameDurationLimits, Span<const int64_t, 2>(limits));
         offeredControls << QStringLiteral("FrameDurationLimits[%1..%2 us]").arg(lo).arg(hi);
     }
     m_controls = offeredControls.isEmpty() ? QStringLiteral("none") : offeredControls.join(QLatin1Char(' '));
