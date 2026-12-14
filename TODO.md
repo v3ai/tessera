@@ -12,6 +12,7 @@ Last updated 2026-12-13.
   - **First image built 2026-12-13** (`images.yml` run 49150301982, commit 4390412; artifact
     `image-fairphone-fp4`, kept until 2026-12-27). Compared with the 0.7.5 boot image, which starts
     on a real phone: same header, addresses, page size and device tree.
+  - Newer image, with icon packs: `images.yml` run 49360862937, commit e99fa39, kept until 2026-12-28. Flash this one.
   - Next: (1) flash it on the Fairphone 4 (the test phone may be erased) and note here what works;
     (2) SSH with its own password (below); (3) only then a release.
   - The website is deployed by hand (`pages.yml`) and describes the newest release, not the Ubuntu
@@ -206,7 +207,7 @@ Last updated 2026-12-13.
 ## Done
 
 - 2026-12-14: icon packs, added from a GitHub project in Settings (Vera packs and Android launcher packs), and the
-  icon style (default, dark, automatic, tinted) is a setting. Not in an image yet.
+  icon style (default, dark, automatic, tinted) is a setting. In the image of run 49360862937.
 - 2026-12-09, 0.7.5 (`ed0bac5`, release with 18 phone images; apk repository serves 0.7.5):
   - Home pager moves like one sheet: catch a moving page, no jump at the start of a swipe,
     resampled finger, App Library backdrop follows the pager, Today page drawn ahead (PR #48).
