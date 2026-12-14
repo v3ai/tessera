@@ -16,6 +16,9 @@ Last updated 2026-12-14.
     `vera-session.service` killed its own session (systemd hangs up the terminal before every command of
     a unit, so the `ExecStartPost=` commands sent it SIGHUP). Fixed; the same image with the fixed units
     reaches the welcome screen in a virtual machine (`boot-test.yml`). Do not flash that image again.
+  - **Flash this one:** `images.yml` run 49401946795 (commit aa244f0, artifact `image-fairphone-fp4`, kept until
+    2026-12-28), with the session fix, the new power-off slider and the assistant off. It reaches the welcome
+    screen in the virtual machine as built; not yet started on a phone.
   - `boot-test.yml` starts a finished image in a virtual machine and keeps its journal and pictures of the
     screen (`gh workflow run boot-test.yml -f run=<images run>`). To do: make it a step of `images.yml`,
     so an image that does not reach the welcome screen fails the build.
