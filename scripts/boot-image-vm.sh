@@ -54,14 +54,16 @@ cp "$root/boot/initrd.img-$release" "$work/initrd"
 python3 - "$root/boot/vmlinuz-$release" "$work/kernel" <<'EOF'
 import struct, subprocess, sys
 data = open(sys.argv[1], "rb").read()
-if data[:2] == b"MZ" and data[4:8] == b"zimg":
-    start, size = struct.unpack("<II", data[8:16])
-    tool = data[24:56].split(b"\0")[0].decode().replace("zstd22", "zstd")
-    data = subprocess.run([tool, "-dc"], input=data[start:start + size], stdout=subprocess.PIPE).stdout
-elif data[:2] == b"\x1f\x8b":
-    data = subprocess.run(["gzip", "-dc"], input=data, stdout=subprocess.PIPE, check=True).stdout
-if data[56:60] != b"ARM\x64":
-    sys.exit("no arm64 kernel in " + sys.argv[1])
+while data[56:60] != b"ARM\x64":
+    if data[4:8] == b"zimg":
+        start, size = struct.unpack("<II", data[8:16])
+        tool = data[24:56].split(b"\0")[0].decode().replace("zstd22", "zstd")
+        data = data[start:start + size]
+    elif data[:2] == b"\x1f\x8b":
+        tool = "gzip"
+    else:
+        sys.exit("no arm64 kernel in " + sys.argv[1])
+    data = subprocess.run([tool, "-dc"], input=data, stdout=subprocess.PIPE).stdout
 open(sys.argv[2], "wb").write(data)
 EOF
 
