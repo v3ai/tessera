@@ -2,7 +2,7 @@
 
 Open items with their current status, so work can pick up where it stopped. Move an item to
 **Done** with the commit or release that finished it; drop it from Done after the next release.
-Last updated 2026-12-13.
+Last updated 2026-12-14.
 
 ## In progress
 
@@ -12,7 +12,18 @@ Last updated 2026-12-13.
   - **First image built 2026-12-13** (`images.yml` run 49150301982, commit 4390412; artifact
     `image-fairphone-fp4`, kept until 2026-12-27). Compared with the 0.7.5 boot image, which starts
     on a real phone: same header, addresses, page size and device tree.
-  - Newer image, with icon packs: `images.yml` run 49360862937, commit e99fa39, kept until 2026-12-28. Flash this one.
+  - **First start on the phone, 2026-12-14** (run 49360862937): the splash, then a black screen. Cause:
+    `vera-session.service` killed its own session (systemd hangs up the terminal before every command of
+    a unit, so the `ExecStartPost=` commands sent it SIGHUP). Fixed; the same image with the fixed units
+    reaches the welcome screen in a virtual machine (`boot-test.yml`). Do not flash that image again.
+  - `boot-test.yml` starts a finished image in a virtual machine and keeps its journal and pictures of the
+    screen (`gh workflow run boot-test.yml -f run=<images run>`). To do: make it a step of `images.yml`,
+    so an image that does not reach the welcome screen fails the build.
+  - Apps draw on the CPU: Ubuntu's `qt6-wayland` has no linux-dmabuf client buffer plugin, and Mesa 26 lacks
+    what Qt's default one needs (`EGL_WL_bind_wayland_display`, seen in the virtual machine). Build that
+    plugin ourselves; check on the phone with `session.log` ("client buffers:").
+  - The kernel can freeze before the splash on some starts of the Fairphone 4 (MDSS reset, 7 of 44 in the
+    report): carry sm6350-mainline/linux pull request 16 in `packaging/kernel/qcom-sm6350`.
   - Next: (1) flash it on the Fairphone 4 (the test phone may be erased) and note here what works;
     (2) SSH with its own password (below); (3) only then a release.
   - The website is deployed by hand (`pages.yml`) and describes the newest release, not the Ubuntu
@@ -180,10 +191,12 @@ Last updated 2026-12-13.
   - Decided 2026-12-13: the SSH password is not the passcode; the passcode no longer logs in over
     SSH (only the generated password or a key).
 
-- [ ] **Power-off slider closer to iOS** (`modules/power/qml/PowerSlider.qml`, `PowerSheet.qml`):
-  the look and feel of "slide to power off": knob, track, label shimmer, how the rest of the
-  sheet fades as the knob moves, the commit. Compare side by side with the reference and list
-  the differences first. Not started.
+- [ ] **Power-off slider: check on the phone** that the light over the label and the fade are smooth
+  while dragging (restyled 2026-12-14, only seen on a computer). The pictures in
+  `modules/power/screens/` still show the old one.
+- [ ] **Voice assistant back on by default** (switched off for now, 2026-12-14): `voice.enabled` in
+  `modules/core/src/livesettings.*` and the fallback in `apps/settings/qml/VeraPage.qml`. Turn it on by
+  hand in Settings > Vera. Its speech files (about 100 MB) are still in the image: keyboard dictation uses them.
 - [ ] **Ringtone, notification and lock sounds**: none are played today (settings keys exist
   without a consumer, no sound assets). Needs original sounds (no third-party phone sounds,
   AGENTS.md) and a player through feedbackd or PipeWire.
@@ -206,6 +219,8 @@ Last updated 2026-12-13.
 
 ## Done
 
+- 2026-12-14: power-off slider restyled (bigger knob, shorter inset track that shrinks behind the knob, soft light over
+  the label, the rest of the screen fades and darkens with the knob); the voice assistant is off by default.
 - 2026-12-14: icon packs, added from a GitHub project in Settings (Vera packs and Android launcher packs), and the
   icon style (default, dark, automatic, tinted) is a setting. In the image of run 49360862937.
 - 2026-12-09, 0.7.5 (`ed0bac5`, release with 18 phone images; apk repository serves 0.7.5):
