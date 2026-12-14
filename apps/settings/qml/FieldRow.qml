@@ -10,6 +10,7 @@ Item {
     property string text
     property bool password: false
     property bool digits: false
+    property bool code: false            // an address or a name: no capitals, no word suggestions
     readonly property alias input: input
     property bool isLast: false          // set by ListSection
     property bool isFirst: false
@@ -41,6 +42,7 @@ Item {
         selectionColor: KitTheme.accent
         echoMode: row.password ? TextInput.Password : TextInput.Normal
         inputMethodHints: (row.password ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : 0) | (row.digits ? Qt.ImhDigitsOnly : 0)
+                          | (row.code ? Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly : 0)
         clip: true
         horizontalAlignment: row.label !== "" ? TextInput.AlignRight : TextInput.AlignLeft
         onTextEdited: { row.text = text; row.textEdited(text) }

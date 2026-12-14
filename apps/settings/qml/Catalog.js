@@ -38,6 +38,7 @@ var nested = [
     { id: "esim", title: "eSIM", page: "EsimPage.qml", under: "mobile", glyph: "mobile", tint: "green", keywords: "e-sim embedded sim carrier plan line switch profile eid" },
     { id: "addesim", title: "Add eSIM", page: "AddEsimPage.qml", under: ["mobile", "esim"], glyph: "mobile", tint: "green", keywords: "qr code scan activation code carrier transfer number lpa sm-dp" },
     { id: "voicereplies", title: "Voice Replies", page: "VoiceRepliesPage.qml", under: "vera", glyph: "vera", tint: "indigo", keywords: "vera speak spoken reply answers silent always never aloud" },
+    { id: "iconpacks", title: "Icon Pack", page: "IconPacksPage.qml", under: "home", glyph: "home", tint: "indigo", keywords: "icons theme packs launcher download look style" },
     { id: "displaytext", title: "Display & Text Size", page: "DisplayTextPage.qml", under: "accessibility", glyph: "textsize", tint: "blue", keywords: "bold larger text button shapes on off labels contrast transparency colour" }
 ]
 
@@ -55,6 +56,7 @@ var searchOnly = [
     { title: "Listen for \u201cHey Vera\u201d", parent: "Vera",     panel: "vera",          row: "wakeWordRow",       glyph: "vera",          tint: "indigo", keywords: "wake word phrase voice assistant microphone" },
     { title: "Press and Hold Power for Vera", parent: "Vera",    panel: "vera",          row: "pressPowerRow",     glyph: "vera",          tint: "indigo", keywords: "side button power key voice assistant power menu" },
     { title: "Allow Vera When Locked", parent: "Vera",           panel: "vera",          row: "whenLockedRow",     glyph: "vera",          tint: "indigo", keywords: "lock screen voice assistant" },
+    { title: "Icon Style",        parent: "Home Screen & App Library", panel: "home",    row: "iconStyleRow",      glyph: "home",          tint: "indigo", keywords: "dark tinted color colour icons appearance automatic" },
     { title: "Wallpaper Parallax", parent: "Display & Brightness", panel: "display",     row: "parallaxRow",       glyph: "display",       tint: "blue",   keywords: "tilt motion wallpaper sensor depth" },
     { title: "Keep Apps Ready",   parent: "Battery",              panel: "battery",       row: "appsPrewarm",       glyph: "battery",       tint: "green",  keywords: "prewarm preload launch speed memory ram background apps open faster" },
     { title: "Keep Face Unlock Ready", parent: "Passcode",        panel: "passcode",      row: "facePrewarm",       glyph: "lock",          tint: "green",  keywords: "face prewarm camera faster scan battery memory" },

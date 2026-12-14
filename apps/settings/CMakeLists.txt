@@ -2,7 +2,7 @@
 # Wi-Fi uses NetworkManagerQt when it is installed; Bluetooth, ModemManager, logind and the
 # shell's files are reached over plain D-Bus / files, so nothing else is required at build time.
 find_package(KF6NetworkManagerQt QUIET)
-set(_settings_libs Qt6::DBus tessera_appimage)  # Downloaded Apps (tools/appimage)
+set(_settings_libs Qt6::DBus Qt6::Network tessera_appimage)  # Downloaded Apps (tools/appimage)
 if(KF6NetworkManagerQt_FOUND)
     list(APPEND _settings_libs KF6::NetworkManagerQt)
 endif()
@@ -16,7 +16,7 @@ tessera_add_app(
     CATEGORIES "Settings;System;"
     COMMENT "Wireless, display, sounds, passcode and more"
     KEYWORDS settings preferences wifi bluetooth display brightness wallpaper passcode battery
-    QT DBus
+    QT DBus Network
     LIBS ${_settings_libs}
 )
 

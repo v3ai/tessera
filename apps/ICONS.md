@@ -5,8 +5,8 @@ Every first-party app ships three SVGs in `apps/<app>/assets/`:
 | File | Appearance | Used today |
 |---|---|---|
 | `icon.svg` | default: colour tile, white or coloured glyph | yes (`tessera_add_app` `ICON`, installed as the app icon) |
-| `icon-dark.svg` | dark: near-black tile, glyph in the app's colours | not yet, see `docs/core-requests/icons.md` |
-| `icon-tinted.svg` | tinted: near-black tile, greyscale glyph the shell colourises | not yet, see `docs/core-requests/icons.md` |
+| `icon-dark.svg` | dark: near-black tile, glyph in the app's colours | yes, Settings > Home Screen > Icons > Style |
+| `icon-tinted.svg` | tinted: near-black tile, greyscale glyph the shell colourises | yes, Settings > Home Screen > Icons > Style |
 
 All of them are **original work**, drawn for Tessera from basic shapes
 (rectangles, circles, ellipses and hand-placed paths). Nothing was traced or
@@ -87,6 +87,6 @@ TESSERA_APPLICATIONS_DIRS=$PWD/build/share/applications \
   build/bin/tessera-shot --component Tessera.AppLibrary/AppLibrary --dark --out /tmp/library.png
 ```
 
-To preview a variant in the shell before the provider supports it, copy
+To preview a variant as the normal icon, copy
 `build/share/applications/*.desktop` to a scratch directory, point `Icon=` at
 `icon-dark.svg` / `icon-tinted.svg`, and pass that directory instead.

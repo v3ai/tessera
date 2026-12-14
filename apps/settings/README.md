@@ -77,6 +77,7 @@ In mock mode (`TESSERA_MOCK=1`, screenshot runs) `PrefsStore` is memory-only: no
 | `StorageService` | `QStorageInfo` + folder sizes on a worker thread: Apps (per-app data folders), Photos, Media, Documents, System, Other | fixed 128 GB split |
 | `TimeService` | systemd-timedated | Europe/Amsterdam, records calls |
 | `AppImageService` | the AppImages installed with `tessera-appimage` (their `meta.json` under `$XDG_DATA_HOME/tessera/appimages`, watched live); delete runs `tessera-appimage remove <id>` (tools/appimage/README.md) | two apps; a delete takes 300 ms |
+| `IconPackService` | icon packs (docs/ICON-PACKS.md): downloads the pictures of a GitHub project over HTTPS into `$XDG_DATA_HOME/tessera/icon-packs`, sets `homescreen.iconPack` | one pack; adding takes 300 ms, `owner/missing` fails |
 | `AuthClient` | `org.tessera.Auth1` on the session bus (docs/specs/biometrics.md 3.3): `GetState`/`StateChanged(a{sv})`, `VerifyPasscode -> (b, s token, i retryAfter)`, `ChangePasscode(old, new, kind) -> (b, s error)`, `SetPasscodeEnabled`, `SetFaceOptions`, `ResetFace` (token), `EnrolBegin/NextScan/Cancel/Commit` with the unicast `EnrolProgress` / `EnrolPreview` / `EnrolFinished`. All calls asynchronous; the page token lives 290 s and is forgotten when the page closes; preview JPEGs go to `image://face/preview/<serial>` (memory only). While nothing owns Auth1 it falls back to the pbkdf2 record through `PasscodeStore` (no face unlock, no account password) | code `123456`, 6 digits, face available; scripted enrolment (2 s per scan, a generated gradient preview). `TESSERA_MOCK_PASSCODE=1` passcode on, `TESSERA_MOCK_FACE=1` enrolled and on, `TESSERA_MOCK_LEGACY_PASSCODE=1` the "Update Passcode" banner; `AuthClient.mockReset({...})` in tests |
 | `SearchHistory` | the last 6 opened search results in the app's data folder (`search.json`) | memory only |
 
@@ -191,6 +192,8 @@ screens/    light and dark screenshots of every panel (apps/tools/app-shot.sh)
 * `tst_esimservice`: activation codes, error texts, slot choice, LPA: links, and the lpac backend against a fake `lpac` script with
   lpac 2.3.0's output: probing, download with question / decline / confirmation code / refusal, slot switching, delete, the
   refresh flag fallback, late notifications. `tst_esim.qml`: the pages on the mock chip.
+* `tst_iconpacks`: what was typed, which picture goes to which app, the download from a local HTTP server, a newer version,
+  deleting, cancelling, every error. `tst_settings.qml`: the page and the icon style rows on the mock.
 * `tst_auth`: weak-code list and format rules, mock lockout table and enrolment script, the legacy fallback, and the
   Auth1 client against a fake Auth1 on a private bus (state, verify, change, token errors, unicast enrolment signals
   with another session's ignored, engine errors, cancel, the service leaving).

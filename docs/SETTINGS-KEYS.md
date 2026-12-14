@@ -73,6 +73,9 @@ atomic replace, without touching the in-process singletons) and assert the shell
 | `apps.prewarm` | bool, default true (*tier default*: off for `minimal`) | none yet | `LiveSettings.appPrewarm` -> shell `main.cpp`: `AppPrewarmer.enabled` (idle tessera-apphost) and the start of `X-Tessera-Prewarm` background apps | yes (the host stops/starts) | `core.tst_device` |
 | `face.prewarm` | bool, default true (*tier default*: off for `lite` and `minimal`) | none yet | `LiveSettings.facePrewarm` -> `FaceAuth`: Prepare the face engine when the phone locks; off, it starts with the first scan | yes (next lock) | `services.tst_facewake` wakeAction |
 | `accessibility.largerText` | bool | Settings > Accessibility | only a switch state; the effect is `display.textSize` = 6 written next to it | yes (via textSize) | - |
+| `homescreen.iconStyle` | `default` / `dark` / `auto` / `tinted` | Settings > Home Screen | `LiveSettings.iconStyle` -> `AppIcon.appearance` (`auto` follows the appearance) | yes | `core` appIconAppearance |
+| `homescreen.iconTint` | hue 0..359, default 210 | Settings > Home Screen, with the tinted style | `LiveSettings.iconTintHue` -> `AppIcon.tint` | yes | same |
+| `homescreen.iconPack` | id of an installed pack, default `""` | Settings > Home Screen > Icon Pack | `LiveSettings.iconPack` -> `AppIcon.pack` (docs/ICON-PACKS.md) | yes | `core` appIconPack, `tst_appicons` iconPackPicturesComeFirst |
 | `home.labels` | bool | Settings > Home Screen | `HomeItem` label visibility | yes | `homescreen` settingsAppLabelsAndBadgesApplyLive |
 | `home.badges` | bool | Settings > Home Screen | `HomeScreen.badgeFor` (home icons and dock) | yes | same |
 | `home.newApps` | `home` / `library` | Settings > Home Screen | `HomeLayoutModel.reconcile`: apps installed later go to the last page, or only to the App Library | yes (applies to the next install) | `homescreen` settingsAppNewAppsDestinationAppliesLive |

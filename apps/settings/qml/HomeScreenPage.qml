@@ -6,6 +6,7 @@ Page {
     objectName: "homeScreenPage"
     title: "Home Screen"
 
+    readonly property string iconStyle: PrefsStore.value("homescreen.iconStyle", "default", PrefsStore.revision)
     readonly property string newApps: PrefsStore.value("home.newApps", "home", PrefsStore.revision)
 
     InsetGroupedList {
@@ -29,6 +30,40 @@ Page {
 
         ListSection {
             header: "Icons"
+            MenuRow {
+                objectName: "iconStyleRow"
+                title: "Style"
+                choices: [{ value: "default", text: "Default" }, { value: "dark", text: "Dark" },
+                          { value: "auto", text: "Automatic" }, { value: "tinted", text: "Tinted" }]
+                current: page.iconStyle === "light" ? "default" : page.iconStyle
+                onPicked: (v) => PrefsStore.setValue("homescreen.iconStyle", v)
+            }
+            ListRow {
+                objectName: "iconTintRow"
+                visible: page.iconStyle === "tinted"
+                title: "Color"
+                selectable: false
+                Slider {
+                    id: hue
+                    objectName: "iconTintSlider"
+                    width: 200
+                    from: 0
+                    to: 359
+                    value: PrefsStore.value("homescreen.iconTint", 210, PrefsStore.revision)
+                    tint: Qt.hsva(hue.value / 360, 0.59, 1, 1)
+                    onReleased: PrefsStore.setValue("homescreen.iconTint", Math.round(hue.value))
+                }
+            }
+            ListRow {
+                objectName: "iconPackRow"
+                title: "Icon Pack"
+                value: IconPackService.currentName
+                chevron: true
+                onClicked: page.stack.push(Qt.resolvedUrl("IconPacksPage.qml"))
+            }
+        }
+
+        ListSection {
             footer: "Labels and badges apply to the Home Screen and the dock."
             ListRow {
                 objectName: "showLabels"

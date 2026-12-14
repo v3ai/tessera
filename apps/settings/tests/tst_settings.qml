@@ -528,6 +528,59 @@ TestCase {
         root().endSearch()
     }
 
+    // Home Screen > Icons: the style is stored for the shell; the color row comes with "Tinted".
+    function test_iconStyle() {
+        start()
+        const p = open("home")
+        const style = findChild(p, "iconStyleRow")
+        compare(findChild(style, "menuValueText").text, "Default")
+        verify(!findChild(p, "iconTintRow").visible)
+        style.picked("tinted")
+        compare(PrefsStore.value("homescreen.iconStyle"), "tinted")
+        verify(findChild(p, "iconTintRow").visible)
+        compare(findChild(style, "menuValueText").text, "Tinted")
+        PrefsStore.remove("homescreen")
+    }
+
+    // Icon Pack: choosing, adding (in use at once), what goes wrong, deleting.
+    function test_iconPacks() {
+        IconPackService.mockReset()
+        start()
+        const p = open("iconpacks")
+        compare(p.objectName, "iconPacksPage")
+        compare(findChild(p, "iconpack-vera").checkmark, true)
+        const line = findChild(p, "iconpack-line-icons")
+        mouseClick(findChild(line, "packRow"))
+        compare(PrefsStore.value("homescreen.iconPack"), "line-icons-1")
+        compare(findChild(p, "iconpack-vera").checkmark, false)
+
+        const field = findChild(p, "packField")
+        const button = findChild(p, "packButton")
+        verify(!button.enabled)
+        field.text = "not a project"
+        mouseClick(button)
+        verify(findChild(p, "packError").visible)
+        verify(!IconPackService.busy)
+        field.text = "example/missing"
+        mouseClick(button)
+        verify(IconPackService.busy)
+        compare(button.text, "Cancel Download")
+        tryCompare(IconPackService, "busy", false, 3000)
+        compare(IconPackService.error, "There is no such project on GitHub.")
+        compare(IconPackService.current, "line-icons-1")
+        field.text = "https://github.com/example/round"
+        mouseClick(button)
+        tryCompare(IconPackService, "currentName", "round", 3000)
+        verify(!findChild(p, "packError").visible)
+        compare(IconPackService.packs.length, 2)
+
+        findChild(p, "iconpack-round").trigger("delete")
+        compare(IconPackService.packs.length, 1)
+        compare(IconPackService.current, "")
+        compare(findChild(p, "iconpack-vera").checkmark, true)
+        IconPackService.mockReset()
+    }
+
     // Downloaded Apps: the installed AppImages with version and size; swiping one deletes it.
     function test_downloadedAppsListsAndDeletes() {
         AppImageService.mockReset()

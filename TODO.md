@@ -117,6 +117,8 @@ Last updated 2026-12-13.
     `version` + sha512 in `packaging/deb/tessera-app-music/sources` for each music release
     (could be automated); songs in `~/Music` have no player any more.
 
+- [ ] **Icon packs** (Settings > Home Screen > Icon Pack, docs/ICON-PACKS.md): downloading a pack on the phone, the
+  Home Screen following at once, the icon styles (dark, tinted) next to a pack.
 - [ ] **eSIM on a real phone** (Settings > Mobile Data > eSIM, built and tested against a fake `lpac` only):
   does the chip answer (`LPAC_APDU=qmi_qrtr LPAC_APDU_QMI_UIM_SLOT=2 lpac chip info`), does a carrier's code install, does the
   network come up after "Use This eSIM" without a restart (ModemManager must notice the card change), and does the
@@ -203,6 +205,8 @@ Last updated 2026-12-13.
 
 ## Done
 
+- 2026-12-14: icon packs, added from a GitHub project in Settings (Vera packs and Android launcher packs), and the
+  icon style (default, dark, automatic, tinted) is a setting. Not in an image yet.
 - 2026-12-09, 0.7.5 (`ed0bac5`, release with 18 phone images; apk repository serves 0.7.5):
   - Home pager moves like one sheet: catch a moving page, no jump at the start of a swipe,
     resampled finger, App Library backdrop follows the pager, Today page drawn ahead (PR #48).
