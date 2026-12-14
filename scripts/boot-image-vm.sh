@@ -107,7 +107,7 @@ timeout $((up + 900)) qemu-system-aarch64 -M virt,gic-version=max $accel -smp 4 
 	-append "root=LABEL=vera-root console=ttyAMA0 console=tty0 quiet splash plymouth.ignore-serial-consoles plymouth.splash=tessera logo.nologo loglevel=3 systemd.show_status=false udev.log_level=3 vt.global_cursor_default=0" \
 	-drive "file=$work/root.img,format=raw,if=virtio,cache=unsafe" \
 	-device virtio-gpu-pci,xres=1080,yres=2340 -device virtio-keyboard-pci -device virtio-tablet-pci \
-	-netdev user,id=n0 -device virtio-net-pci,netdev=n0 -device virtio-rng-pci \
+	-netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= -device virtio-rng-pci \
 	-display none -serial "file:$out/serial.txt" -qmp "unix:$work/qmp,server=on,wait=off" &
 vm=$!
 
