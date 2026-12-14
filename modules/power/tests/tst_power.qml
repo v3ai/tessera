@@ -596,16 +596,49 @@ Item {
             verify(slider.committedState)
             tryCompare(offSpy, "count", 1, 3000)
         }
+        // The track starts at the knob, the label stays and is covered, the other controls and the light go.
+        function test_slidingTakesTheRestAway() {
+            const sheet = openSheet()
+            const cancel = findChild(power, "powerCancelBox")
+            tryVerify(function () { return cancel.opacity > 0.99 }, 3000)
+            const slider = findChild(power, "powerSlider")
+            const track = findChild(slider, "sliderTrack")
+            const label = findChild(slider, "sliderLabel")
+            const darken = findChild(power, "powerDarken")
+            compare(track.x, 0)
+            compare(track.width, slider.width)
+            verify(!darken.visible)
+            const labelX = label.mapToItem(slider, 0, 0).x
+            const c = dragItem(slider.knobItem, 110, 6, 1, false)     // about half way, still down
+            fuzzyCompare(track.x, 110, 1)
+            fuzzyCompare(track.x + track.width, slider.width, 0.01)
+            fuzzyCompare(label.mapToItem(slider, 0, 0).x, labelX, 0.5)
+            const clip = findChild(slider, "sliderLabelClip")
+            verify(clip.clip)
+            fuzzyCompare(clip.x, slider.knobItem.x + slider.knobItem.width / 2, 0.01)
+            verify(cancel.opacity < 0.3 && cancel.opacity > 0)
+            verify(findChild(power, "rebootButton").opacity < 0.3)
+            verify(findChild(power, "emergencySlider").opacity < 0.3)
+            verify(darken.visible)
+            compare(slider.opacity, 1)
+            wait(120)                                                  // no flick
+            mouseMove(top, c.x - 60, c.y)
+            wait(120)
+            mouseRelease(top, c.x - 60, c.y)
+            tryVerify(function () { return cancel.opacity > 0.99 && !darken.visible }, 3000)
+            compare(offSpy.count, 0)
+            verify(sheet.open)
+        }
         function test_slideToPowerOffFlickCommits() {
             openSheet()
             const slider = findChild(power, "powerSlider")
-            dragItem(slider.knobItem, 250, 3, 0)           // ~70 %, fast
+            dragItem(slider.knobItem, 160, 3, 0)           // ~70 %, fast
             tryCompare(offSpy, "count", 1, 3000)
         }
         function test_shortSlowSlideSpringsBack() {
             openSheet()
             const slider = findChild(power, "powerSlider")
-            dragItem(slider.knobItem, 100, 5, 4)
+            dragItem(slider.knobItem, 80, 5, 4)
             compare(offSpy.count, 0)
             verify(!slider.committedState)
             tryVerify(function () { return slider.progress < 0.01 }, 3000)
@@ -645,14 +678,14 @@ Item {
             const W = top.width, H = top.height
             const slider = findChild(power, "powerSlider")
             const p = slider.mapToItem(top, 0, 0)
-            fuzzyCompare(p.x, 24, 0.5)
+            fuzzyCompare(p.x, 48, 0.5)
             fuzzyCompare(p.y, Theme.statusBarHeight + 32, 0.5)
-            compare(slider.width, W - 48)
-            compare(slider.height, 64)
-            compare(slider.knobItem.width, 56)
+            compare(slider.width, W - 96)
+            compare(slider.height, 72)
+            compare(slider.knobItem.width, 64)
             const rb = findChild(power, "rebootButton")
             const rp = rb.mapToItem(top, 0, 0)
-            fuzzyCompare(rp.y, p.y + 64 + 16, 0.5)
+            fuzzyCompare(rp.y, p.y + 72 + 16, 0.5)
             compare(rb.height, 52)
             const em = findChild(power, "emergencySlider")
             fuzzyCompare(em.mapToItem(top, 0, 0).y, Math.round(0.62 * H), 0.5)

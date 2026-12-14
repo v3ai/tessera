@@ -809,9 +809,9 @@ dims (black 45 %). The status bar is hidden.
 
 | Element | Geometry |
 |---|---|
-| Power slider | track x 24 .. W - 24 (345 pt), height 64 pt, top at `statusBarHeight + 32` = 76 pt; capsule, dark glass (white 16 %) |
-| Knob | 56 pt white circle, inset 4 pt; glyph: power symbol 26 pt in red (`Theme.red`) |
-| Label | "slide to power off", `Theme.title3` (20 pt) white, centred in the track area right of the knob; shimmer: a 90 pt wide highlight band sweeps left to right every 2.4 s (text base opacity 0.6, band peak 1.0) (est.) |
+| Power slider | track x 48 .. W - 48 (297 pt), height 72 pt, top at `statusBarHeight + 32` = 76 pt; capsule, dark glass (white 16 %) |
+| Knob | 64 pt white circle, inset 4 pt; glyph: power symbol 30 pt in red (`Theme.red`) |
+| Label | "slide to power off", `Theme.title3` (20 pt) white, centred in the track area right of the knob; shimmer: a 112 pt wide soft-edged light sweeps left to right every 2.4 s (text base opacity 0.5, peak 1.0) (est.) |
 | Restart | capsule button under the power slider, same width, height 52 pt, 16 pt gap, label "Restart" |
 | Emergency slider | same track style, top at 0.62 H (528 pt); knob red with a white handset glyph; label "Emergency call" |
 | Cancel | 64 pt glass circle with a cross glyph, centred, bottom at `H - 56`; label "Cancel" (`Theme.footnote`) 8 pt below the circle |
@@ -821,8 +821,11 @@ No title text above the slider.
 ### 8.3 Slider behaviour
 
 - The knob follows the finger 1:1 horizontally (clamped to the track); the
-  label fades: `opacity = clamp(1 - 2.2 x progress)`; the track behind the knob
-  fills with white 25 % as it moves.
+  track starts at the knob and gets shorter as it moves; the label stays where
+  it is and the knob covers it.
+- While the power knob moves, the other controls fade
+  (`clamp(1 - progress / 0.6)`) and the screen darkens (black `0.6 x progress`);
+  both come back as the knob springs home.
 - `Haptics.selection()` when progress crosses 0.9 (armed) and when it falls
   back below 0.86.
 - Release: commit if progress >= 0.9, or if `project(x, vx) >= 1.1 x travel`

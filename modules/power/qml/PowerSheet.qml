@@ -1,6 +1,7 @@
 // PowerSheet - what the long press on the power key opens (overlays spec 8): the
 // screen below blurs and dims, a slide-to-power-off track, Restart, an emergency
 // track and a round Cancel. No title. Touches outside the controls do nothing.
+// While the power knob moves, the other controls fade and the screen darkens with it.
 //
 // Committing power off or restart fades the other controls, then the screen to
 // black with a small spinner, and only then asks PowerController to act.
@@ -173,6 +174,14 @@ Item {
         return Qt.rgba((t1.r * k1 + t2.r * k2) / a, (t1.g * k1 + t2.g * k2) / a, (t1.b * k1 + t2.b * k2) / a, a)
     }
 
+    Rectangle {
+        objectName: "powerDarken"
+        anchors.fill: parent
+        color: PowerStyle.black
+        opacity: powerSlide.progress * PowerStyle.slideDarken * Motion.clamp(root.presence, 0, 1)
+        visible: opacity > 0.001
+    }
+
     // Takes every press so nothing underneath reacts; taps outside the controls do nothing.
     MouseArea {
         objectName: "powerScrim"
@@ -182,6 +191,9 @@ Item {
 
     // ------------------------------------------------------------ controls
     readonly property real trackWidth: width - 2 * PowerStyle.sideInset
+    // What is left of Restart, the emergency track and Cancel: they go as the power knob moves.
+    readonly property real othersOpacity: controlsOpacity
+        * Motion.clamp(1 - powerSlide.progress / PowerStyle.slideFadeEnd, 0, 1)
     readonly property real powerTop: Theme.statusBarHeight + PowerStyle.trackTopGap
 
     PowerSlider {
@@ -207,7 +219,7 @@ Item {
         height: PowerStyle.buttonHeight
         radius: height / 2
         color: rebootArea.pressed ? PowerStyle.glassPressed : PowerStyle.glass
-        opacity: Motion.clamp(rise1.value, 0, 1) * root.controlsOpacity
+        opacity: Motion.clamp(rise1.value, 0, 1) * root.othersOpacity
         scale: rebootArea.pressed ? 0.97 : 1
         Behavior on scale { SpringBehavior { preset: Motion.snappy } }
         Accessible.role: Accessible.Button
@@ -234,7 +246,7 @@ Item {
            + (1 - rise2.value) * (ShellState.reduceMotion ? 0 : PowerStyle.riseDistance)
         width: root.trackWidth
         height: PowerStyle.trackHeight
-        opacity: Motion.clamp(rise2.value, 0, 1) * root.controlsOpacity
+        opacity: Motion.clamp(rise2.value, 0, 1) * root.othersOpacity
         enabled: root._committing === ""
         shimmer: false
         text: qsTr("Emergency call")
@@ -257,7 +269,7 @@ Item {
         x: (root.width - width) / 2
         y: root.height - PowerStyle.cancelBottomInset - height
            + (1 - rise3.value) * (ShellState.reduceMotion ? 0 : PowerStyle.riseDistance)
-        opacity: Motion.clamp(rise3.value, 0, 1) * root.controlsOpacity
+        opacity: Motion.clamp(rise3.value, 0, 1) * root.othersOpacity
 
         Rectangle {
             id: cancel
@@ -269,11 +281,18 @@ Item {
             Behavior on scale { SpringBehavior { preset: Motion.snappy } }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Cancel")
-            Icon {
-                anchors.centerIn: parent
-                name: "window-close-symbolic"
-                size: PowerStyle.cancelGlyph
-                color: Theme.onWallpaper
+            Repeater {
+                model: [45, -45]
+                delegate: Rectangle {
+                    required property int modelData
+                    anchors.centerIn: parent
+                    width: PowerStyle.cancelGlyph
+                    height: PowerStyle.cancelStroke
+                    radius: height / 2
+                    rotation: modelData
+                    antialiasing: true
+                    color: Theme.onWallpaper
+                }
             }
             MouseArea {
                 id: cancelArea

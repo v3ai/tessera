@@ -64,8 +64,8 @@ Rules: write only the properties listed here; anything else -> core-request. Pro
 - Short press blanks + locks (wakes when blanked, on press); idle: blank after the Settings auto-lock interval (`display.autoLock`, live; default 2 min, 0 = never) (locks) / 10 s on the lock screen; touch wakes; inhibitors, calls and the power sheet hold the screen on; proximity blanks during calls; incoming call card above the lock screen; suspend opt-in
 - Short press locks; long press opens the sheet with a haptic (tests exist)
 - Slide-to-power-off control; calls logind PowerOff/Reboot (mock: logs only)
-- Power sheet per overlays spec 8: no title; power track at statusBarHeight + 32 (x 24, 64 pt, white knob with a red
-  glyph, shimmering label), Restart capsule 16 pt below, emergency track at 0.62 H, round 64 pt Cancel with its label at
+- Power sheet per overlays spec 8: no title; power track at statusBarHeight + 32 (x 48, 72 pt, white knob with a red
+  glyph, shimmering label; the track shortens behind the knob, the other controls fade and the screen darkens as it moves), Restart capsule 16 pt below, emergency track at 0.62 H, round 64 pt Cancel with its label at
   H - 56; status bar hidden. Taps outside the controls do nothing. Power off / Restart: heavy impact, the rest fades
   (0.25 s), the screen fades to black with a spinner (0.5 s), then `powerOff()` / `reboot()`. Dismissed by Cancel, a
   short power-key press (does not lock), an incoming call or 60 s without touches (`PowerSheet.idleTimeoutMs`).

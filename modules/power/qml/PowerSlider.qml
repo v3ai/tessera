@@ -1,5 +1,6 @@
 // PowerSlider - pill track with a knob the finger drags to the end to confirm.
 //
+// * The track shrinks behind the knob, and the knob covers the label as it passes.
 // * The knob follows the finger 1:1, relative to where it was grabbed.
 // * A selection tick fires when the knob crosses `threshold` (and when it is
 //   pulled back below it), so the commit point can be felt blind.
@@ -18,7 +19,7 @@ Item {
     property color glyphColor: Theme.red
     // Where the knob must be released, 0..1 of its travel; disarms below threshold - 0.04.
     property real threshold: 0.9
-    // A highlight band sweeps the label (the hint that it slides).
+    // A soft light sweeps the label (the hint that it slides).
     property bool shimmer: true
     readonly property real progress: travel > 0 ? Motion.clamp(spring.value / travel, 0, 1) : 0
     readonly property bool dragging: drag.active
@@ -54,69 +55,74 @@ Item {
 
     SpringValue { id: spring; preset: Motion.snappy }
 
+    // The track starts at the knob: it gets shorter as the knob moves.
     Rectangle {
         objectName: "sliderTrack"
-        anchors.fill: parent
+        x: knob.x - root.inset
+        width: root.width - x
+        height: root.height
         radius: height / 2
         color: PowerStyle.glass
     }
 
-    // Label centred in the track area right of the knob; fades as the knob moves.
+    // Label centred right of the resting knob. It stays where it is: the moving knob covers it.
     Item {
-        id: labelBox
-        objectName: "sliderLabelBox"
-        x: root.inset + knob.width
-        width: root.width - x - root.inset
+        objectName: "sliderLabelClip"
+        x: knob.x + knob.width / 2
+        width: root.width - x
         height: root.height
-        opacity: Motion.clamp(1 - root.progress * 2.2, 0, 1)
-        ShellText {
-            id: label
-            objectName: "sliderLabel"
-            anchors.centerIn: parent
-            text: root.text
-            font: Theme.title3
-            color: Theme.onWallpaper
-            opacity: PowerStyle.labelBaseOpacity
-        }
-        // Shimmer: a bright copy of the label seen through a moving band.
+        clip: root.progress > 0
         Item {
-            id: band
-            objectName: "sliderShimmer"
-            visible: root.shimmer && root.visible
-            readonly property real bandWidth: PowerStyle.shimmerWidth
-            property real phase: 0
-            x: label.x - bandWidth + phase * (label.width + bandWidth)
-            y: label.y
-            width: bandWidth
-            height: label.height
-            clip: true
+            id: labelBox
+            objectName: "sliderLabelBox"
+            x: root.inset + knob.width - parent.x
+            width: root.width - knob.width - 2 * root.inset
+            height: root.height
             ShellText {
-                x: label.x - band.x
+                id: label
+                objectName: "sliderLabel"
+                anchors.centerIn: parent
                 text: root.text
                 font: Theme.title3
                 color: Theme.onWallpaper
-                // brightest in the middle of the band
-                opacity: 1
+                opacity: PowerStyle.labelBaseOpacity
             }
-            NumberAnimation on phase {
-                running: band.visible && !ShellState.reduceMotion && root.progress < 0.01
-                loops: Animation.Infinite
-                from: 0; to: 1
-                duration: PowerStyle.shimmerPeriodMs
+            // Shimmer: a soft light passes over the label. Strips of a bright copy, brightest in the middle.
+            Item {
+                id: band
+                objectName: "sliderShimmer"
+                visible: root.shimmer && root.visible && root.progress < 0.01
+                property real phase: 0
+                x: label.x - width + phase * (label.width + width)
+                y: label.y
+                width: PowerStyle.shimmerWidth
+                height: label.height
+                Repeater {
+                    model: PowerStyle.shimmerSteps
+                    delegate: Item {
+                        id: strip
+                        required property int index
+                        x: index * width
+                        width: band.width / PowerStyle.shimmerSteps
+                        height: band.height
+                        clip: true
+                        ShellText {
+                            x: label.x - band.x - strip.x
+                            text: root.text
+                            font: Theme.title3
+                            color: Theme.onWallpaper
+                            opacity: 0.5 - 0.5 * Math.cos(2 * Math.PI * (strip.index + 0.5) / PowerStyle.shimmerSteps)
+                        }
+                    }
+                }
+                NumberAnimation on phase {
+                    running: band.visible && !ShellState.reduceMotion
+                    loops: Animation.Infinite
+                    from: 0; to: 1
+                    duration: PowerStyle.shimmerPeriodMs
+                }
             }
         }
-    }
-
-    // White 25 % fill behind the knob as it moves.
-    Rectangle {
-        objectName: "sliderFill"
-        anchors.verticalCenter: parent.verticalCenter
-        x: root.inset
-        height: knob.height
-        width: knob.x + knob.width - root.inset
-        radius: height / 2
-        color: PowerStyle.fill
-        opacity: root.progress > 0 ? 1 : 0
     }
 
     Rectangle {
@@ -128,8 +134,6 @@ Item {
         y: root.inset
         x: root.inset + spring.value
         color: root.knobColor
-        scale: drag.active ? 1.05 : 1.0
-        Behavior on scale { SpringBehavior { preset: Motion.snappy } }
         Icon {
             anchors.centerIn: parent
             name: root.icon
