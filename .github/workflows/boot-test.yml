@@ -1,0 +1,58 @@
+# Starts a finished phone image in a virtual machine and collects its journal, the session's log and
+# pictures of the screen. The phone's kernel has no drivers for a virtual machine, so this boots the
+# image's root file system with Ubuntu's kernel: it tests everything from the initramfs to the
+# Home Screen except the phone's own drivers and firmware.
+name: boot-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Run of the images workflow that built the image"
+        required: true
+      artifact:
+        description: "Name of the image's artifact"
+        default: image-fairphone-fp4
+      session_conf:
+        description: "Lines to add to /etc/tessera/session.conf (separated by ;)"
+        default: ""
+      seconds:
+        description: "How long the machine runs after its start"
+        default: "420"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils android-sdk-libsparse-utils zstd
+      - name: Image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.run }}" -R "$GITHUB_REPOSITORY" -n "${{ inputs.artifact }}" -D image
+          ls -l image
+      - name: Start it
+        env:
+          SESSION_CONF: ${{ inputs.session_conf }}
+          SECONDS_UP: ${{ inputs.seconds }}
+        run: sudo -E scripts/boot-image-vm.sh image "$PWD/boot-out"
+      - name: What the machine said
+        if: always()
+        run: |
+          sudo chown -R "$(id -u)" boot-out || true
+          cat boot-out/report.txt || tail -100 boot-out/serial.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-test
+          path: boot-out
+          retention-days: 7
