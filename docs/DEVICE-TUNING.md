@@ -14,7 +14,7 @@ nothing asks for a password: the shell has its own lock screen.
 **Where the processes are.** pam_systemd moves the session out of the service into
 `/user.slice/user-1000.slice/session-<N>.scope`, with a new N on every start. The cgroup
 `/system.slice/vera-session.service` is empty while the session runs. So `CPUWeight=` and the
-like on the service do nothing; `tessera-session-boost` sets them on the scope after each start,
+like on the service do nothing; `tessera-session-boost.service` sets them on the scope after each start,
 and `tessera-boostd` takes the scope from the process that connects to it.
 
 `tessera-session` gives the eglfs/KMS variables to the `tessera` process only and picks the
@@ -152,7 +152,7 @@ Package upgrades never restart the session; new settings apply at the next boot.
 cg=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/$(pidof tessera)/cgroup); echo $cg
 cat $cg/cpu.weight /sys/fs/cgroup/user.slice/cpu.weight            # 400 400
 cat $cg/cpu.uclamp.min /sys/fs/cgroup/user.slice/cpu.uclamp.min    # 20.00 20.00
-journalctl -b -u vera-session | grep tessera-session-boost
+journalctl -b -u tessera-session-boost
 # While a finger is on the screen: 40, about 0.3 s after release 20; an app launch: 60
 watch -n 0.1 cat $cg/cpu.uclamp.min
 journalctl -b -u tessera-boost                                     # "ready: cpu 60/40 %, ..."

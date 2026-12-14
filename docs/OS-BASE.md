@@ -65,7 +65,7 @@ version in `CMakeLists.txt`; a build that is not a release tag passes `--version
   dialout bluetooth` (those that exist). Password as before (`VERA_IMAGE_PASSWORD`, default 147147).
 - Session: `vera-session.service`, a system unit in `tessera` in the manner of Debian's
   `phosh.service` (`User=user`, `PAMName=login`, tty7, `Alias=display-manager.service`,
-  `Restart=on-failure`) that runs `/usr/bin/tessera-session`. Log:
+  `Restart=always`) that runs `/usr/bin/tessera-session`. Log:
   `~/.local/state/tessera/session.log` and the journal. No separate display manager.
 - The boost helper finds the session's cgroup from the process that connects (its
   `/proc/<pid>/cgroup`), not from a fixed path; `CGROUP=` in `boost.conf` still overrides it.

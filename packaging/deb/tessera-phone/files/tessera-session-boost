@@ -1,11 +1,11 @@
 #!/bin/sh
 # CPU share and frequency floor of the Vera session.
 #
-# Installed to /usr/libexec/tessera/; run as root by vera-session.service (ExecStartPost=-+... in
-# vera-session.service.d/50-tessera.conf) once tessera-session has started. The session's
+# Installed to /usr/libexec/tessera/; run as root by tessera-session-boost.service once
+# tessera-session has started (vera-session.service.d/50-tessera.conf wants it). The session's
 # processes are not in the cgroup of vera-session.service: its PAM stack (pam_systemd) makes a
 # logind session, which moves them to /user.slice/user-<uid>.slice/session-<N>.scope, with a new N
-# on every start. So the cgroup is read from the service's main process ($MAINPID, set by systemd).
+# on every start. So the cgroup is read from the service's main process ($MAINPID, set by the unit).
 #
 # 1. CPUWeight=400 for the session's scope: four times the share of the user's other units
 #    (portals, sound, SSH logins) when the CPUs are contended. user.slice.d/50-tessera.conf gives

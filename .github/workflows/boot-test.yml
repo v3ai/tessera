@@ -13,6 +13,10 @@ on:
       artifact:
         description: "Name of the image's artifact"
         default: image-fairphone-fp4
+      overlay:
+        description: "Use the session units and scripts of this branch instead of the image's"
+        type: boolean
+        default: false
       session_conf:
         description: "Lines to add to /etc/tessera/session.conf (separated by ;)"
         default: ""
@@ -43,6 +47,7 @@ jobs:
       - name: Start it
         env:
           SESSION_CONF: ${{ inputs.session_conf }}
+          OVERLAY: ${{ inputs.overlay && '1' || '0' }}
           SECONDS_UP: ${{ inputs.seconds }}
         run: sudo -E scripts/boot-image-vm.sh image "$PWD/boot-out"
       - name: What the machine said

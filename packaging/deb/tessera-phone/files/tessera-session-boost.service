@@ -1,0 +1,12 @@
+# Installed as /usr/lib/systemd/system/tessera-session-boost.service by tessera-phone; started with
+# every start of vera-session.service (its drop-in 50-tessera.conf). Sets the CPU weight and the
+# frequency floor of the session's logind scope, which it finds from the main process.
+# Not an ExecStartPost= of the session: see the note on TTYVHangup= in vera-session.service.
+[Unit]
+Description=CPU share of the Vera session
+After=vera-session.service
+
+[Service]
+Type=oneshot
+SyslogIdentifier=tessera-session-boost
+ExecStart=/bin/sh -c 'MAINPID=$$(systemctl show --property=MainPID --value vera-session.service); export MAINPID; exec /usr/libexec/tessera/tessera-session-boost 20'

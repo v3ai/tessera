@@ -10,7 +10,7 @@
 # The compositor and all the apps it starts stay in that scope, and the cgroup
 # /system.slice/vera-session.service is empty. So cgroup settings in this file
 # (CPUWeight=, ManagedOOMPreference=, ...) would do nothing; tessera-phone sets them on the scope
-# after the start (vera-session.service.d/50-tessera.conf, tessera-session-boost). The main
+# after the start (tessera-session-boost.service). The main
 # process is still our child, so start, stop and Restart= work as usual.
 [Unit]
 Description=Vera phone session
@@ -30,8 +30,8 @@ Before=graphical.target
 ConditionPathExists=/dev/tty0
 
 [Service]
-# exec: "started" means tessera-session is running, so the PAM session is complete and
-# ExecStartPost= commands (here and in drop-ins) find the main process in its final cgroup.
+# exec: "started" means tessera-session is running, so the PAM session is complete and units
+# ordered after this one find the main process in its final cgroup.
 Type=exec
 User=user
 PAMName=login
@@ -42,17 +42,24 @@ Environment=XDG_SESSION_DESKTOP=tessera
 Environment=XDG_CURRENT_DESKTOP=Tessera
 # pam_systemd gives a local session the CAP_WAKE_ALARM capability, and everything the shell starts
 # would inherit it. bubblewrap (sandboxed apps) refuses to run with a capability it did not expect.
+# logind calls a session active (display, input, polkit "allow_active") while its terminal is in
+# front: bring it there first. Not in ExecStartPost=, see TTYVHangup= below.
+ExecStartPre=-+/usr/bin/chvt 7
 ExecStart=/usr/bin/setpriv --ambient-caps=-all --inh-caps=-all /usr/bin/tessera-session
-# logind calls a session active (display, input, polkit "allow_active") while its terminal is in front
-ExecStartPost=-+/usr/bin/chvt 7
 # Stopping kills the main process only: the others are not in this unit's cgroup. A compositor left
 # behind (the script was killed, or the shell hung) would keep the display from the next one.
 ExecStopPost=-+/usr/bin/pkill -KILL -x tessera
 TimeoutStopSec=15
-Restart=on-failure
+# always: systemd takes an end by SIGHUP, SIGTERM or exit status 0 for a success, and a phone without
+# its session is a black screen. `systemctl stop` still stops it.
+Restart=always
 RestartSec=2
 
 TTYPath=/dev/tty7
+# These three clean the terminal of what used it before. systemd does that before EVERY command of
+# this unit, not only the main one: an ExecStartPost= (here or in a drop-in) hangs up the terminal of
+# the session that has just started and so kills it with SIGHUP. ExecStartPre= and ExecStopPost= are
+# fine, there is no session then.
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes

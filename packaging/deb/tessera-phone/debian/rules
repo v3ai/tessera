@@ -14,6 +14,7 @@ override_dh_auto_install:
 	install -Dm644 files/networkmanager.conf $(P)/etc/NetworkManager/conf.d/50-tessera.conf
 	# The session: CPU share, touch boost, boost helper.
 	install -Dm755 files/tessera-session-boost $(P)/usr/libexec/tessera/tessera-session-boost
+	install -Dm644 files/tessera-session-boost.service $(UNITS)/tessera-session-boost.service
 	install -Dm644 files/vera-session.conf $(UNITS)/vera-session.service.d/50-tessera.conf
 	install -Dm644 files/user-slice.conf $(UNITS)/user.slice.d/50-tessera.conf
 	install -Dm644 files/tessera-boost.socket $(UNITS)/tessera-boost.socket

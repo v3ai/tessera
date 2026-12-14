@@ -5,7 +5,8 @@
 #
 # IMAGE_DIR holds vera-*.img.zst of packaging/image/build-image.sh. OUT_DIR gets serial.txt, journal.txt,
 # session.log, report.txt and screen-<seconds>.png. Needs root on arm64 (loop mount, chroot), qemu,
-# simg2img and zstd. SECONDS_UP: how long it runs; SESSION_CONF: lines for session.conf, separated by ;.
+# simg2img and zstd. OVERLAY=1 puts this tree's session units and scripts over the image's, to try a
+# change of them without building an image. SECONDS_UP: how long it runs; SESSION_CONF: lines for session.conf, separated by ;.
 set -euo pipefail
 
 images=$(realpath "$1")
@@ -78,6 +79,7 @@ run cat /proc/cmdline
 run systemctl --failed --no-pager
 run systemctl list-jobs --no-pager
 run systemctl status vera-session.service --no-pager -l -n 40
+run systemctl status tessera-session-boost.service --no-pager -l
 run systemctl show vera-session.service -p NRestarts -p Result -p ExecMainStatus
 run loginctl list-sessions --no-pager
 run cat /sys/class/tty/tty0/active
@@ -103,6 +105,17 @@ EOF
 sed -i "s/SECONDS/$up/" "$root/etc/systemd/system/boot-report.service"
 mkdir -p "$root/etc/systemd/system/sysinit.target.wants"
 ln -s ../boot-report.service "$root/etc/systemd/system/sysinit.target.wants/boot-report.service"
+if [ "${OVERLAY:-0}" = 1 ]; then
+	tree=$(cd "$(dirname "$0")/.." && pwd)
+	files=$tree/packaging/deb/tessera-phone/files
+	units=$root/usr/lib/systemd/system
+	install -m 644 "$tree/shell/session/vera-session.service" "$units/"
+	install -m 755 "$tree/shell/session/tessera-session" "$root/usr/bin/"
+	install -m 644 "$files/vera-session.conf" "$units/vera-session.service.d/50-tessera.conf"
+	install -m 644 "$files/plymouth-quit.conf" "$units/plymouth-quit.service.d/50-tessera.conf"
+	install -m 644 "$files/tessera-session-boost.service" "$units/"
+	install -m 755 "$files/tessera-session-boost" "$root/usr/libexec/tessera/"
+fi
 tr ';' '\n' <<< "${SESSION_CONF:-}" >> "$root/etc/tessera/session.conf"
 
 rm -f "$root/usr/sbin/policy-rc.d" "$root/etc/resolv.conf"
