@@ -76,6 +76,8 @@ class LiveSettings : public QObject
     // homescreen.iconTint: hue 0..359 of the tinted style
     Q_PROPERTY(QString iconStyle READ iconStyle NOTIFY iconStyleChanged)
     Q_PROPERTY(int iconTintHue READ iconTintHue NOTIFY iconStyleChanged)
+    // homescreen.iconPack: id of an installed icon pack (docs/ICON-PACKS.md), "" = the apps' own icons
+    Q_PROPERTY(QString iconPack READ iconPack NOTIFY iconStyleChanged)
     // --- keyboard (keyboard.*, sound.keyboardHaptics); keyboard spec 2.23
     Q_PROPERTY(bool keyboardAutoCapitalization READ keyboardAutoCapitalization NOTIFY keyboardOptionsChanged)
     Q_PROPERTY(bool keyboardAutoCorrection READ keyboardAutoCorrection NOTIFY keyboardOptionsChanged)
@@ -143,6 +145,7 @@ public:
     QString accent() const { return m_accent; }
     QString iconStyle() const { return m_iconStyle; }
     int iconTintHue() const { return m_iconTintHue; }
+    QString iconPack() const { return m_iconPack; }
     bool keyboardAutoCapitalization() const { return m_kb[0]; }
     bool keyboardAutoCorrection() const { return m_kb[1]; }
     bool keyboardPredictive() const { return m_kb[2]; }
@@ -246,6 +249,7 @@ private:
     QString m_accent = QStringLiteral("blue");
     QString m_iconStyle = QStringLiteral("default");
     int m_iconTintHue = 210;
+    QString m_iconPack;
     bool m_kb[9] = {true, true, true, true, true, true, true, true, false};
     QString m_previewsMode = QStringLiteral("always");
     QString m_lockDisplay = QStringLiteral("stack");

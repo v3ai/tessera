@@ -411,6 +411,19 @@ Item {
             verify(slot.item !== null)
         }
 
+        // Icon pack setting -> pack in the requested URL; names that could leave the folder are ignored.
+        function test_appIconPack() {
+            SettingsStore.remove("homescreen.iconPack")
+            tryCompare(LiveSettings, "iconPack", "")
+            compare(icon.effectiveSource, icon.source)
+            SettingsStore.setValue("homescreen.iconPack", "line-icons-1")
+            tryCompare(icon, "pack", "line-icons-1")
+            verify(icon.effectiveSource.endsWith("&pack=line-icons-1"), icon.effectiveSource)
+            SettingsStore.setValue("homescreen.iconPack", "../secrets")
+            tryCompare(icon, "pack", "")
+            SettingsStore.remove("homescreen.iconPack")
+        }
+
         // Icon style setting -> appearance in the requested URL; the calendar asks for Clock's day.
         function test_appIconAppearance() {
             SettingsStore.remove("homescreen.iconStyle")

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "imageprovider.h"
 
+#include "iconpacks.h"
 #include "iconresolver.h"
 #include "safefile.h"
 
@@ -271,6 +272,51 @@ QImage TesseraImageProvider::renderDateIcon(const QDate &dateIn, int size, const
     return img;
 }
 
+// Full-bleed artwork (opaque corners region) is clipped to the tile; anything else sits on a light
+// plate like a sticker.
+static void drawOnTile(QPainter &p, const QPainterPath &tile, const QImage &src, int size)
+{
+    const int inset = qMax(1, size / 12);
+    const bool fullBleed = qAlpha(src.pixel(inset, inset)) > 200 && qAlpha(src.pixel(size - inset, inset)) > 200
+        && qAlpha(src.pixel(inset, size - inset)) > 200;
+    if (fullBleed) {
+        p.setClipPath(tile);
+        p.drawImage(0, 0, src);
+        return;
+    }
+    QLinearGradient g(0, 0, 0, size);
+    g.setColorAt(0, QColor(0xfb, 0xfb, 0xfd));
+    g.setColorAt(1, QColor(0xe9, 0xeb, 0xef));
+    p.fillPath(tile, g);
+    const qreal s = size * 0.80;
+    p.drawImage(QRectF((size - s) / 2, (size - s) / 2, s, s), src);
+}
+
+// The icon pack's picture in an appearance; null when the pack has none for the app.
+static QImage renderPackIcon(const TesseraImageProvider::AppIconStyle &style, const QColor &tint, int size)
+{
+    if (style.pack.isEmpty())
+        return {};
+    const bool tinted = style.appearance == QLatin1String("tinted");
+    QImage src;
+    if (tinted || style.appearance == QLatin1String("dark")) {
+        const QString v = IconPacks::iconPath(style.pack, style.appId, style.appearance);
+        if (!v.isEmpty())
+            src = renderFile(v, size);
+    }
+    if (src.isNull()) {
+        const QString path = IconPacks::iconPath(style.pack, style.appId);
+        if (path.isEmpty())
+            return {};
+        src = renderFile(path, size);
+        if (tinted && !src.isNull())
+            toGrey(src);
+    }
+    if (tinted && !src.isNull())
+        colourise(src, tint);
+    return src;
+}
+
 QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &tintIn, const QString &glyph,
                                            const QString &name, int size)
 {
@@ -283,7 +329,8 @@ QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &ti
     const bool dark = style.appearance == QLatin1String("dark");
     const bool tinted = style.appearance == QLatin1String("tinted");
     const QColor userTint = style.tint.isValid() ? style.tint : tintForHue(210);
-    if (style.dynamic == QLatin1String("date"))
+    const QImage packed = renderPackIcon(style, userTint, size);
+    if (packed.isNull() && style.dynamic == QLatin1String("date"))
         return renderDateIcon(style.date, size, style.appearance, userTint);
 
     QImage img(size, size, QImage::Format_ARGB32_Premultiplied);
@@ -291,6 +338,10 @@ QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &ti
     QPainter p(&img);
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     const QPainterPath tile = tilePath(size);
+    if (!packed.isNull()) {
+        drawOnTile(p, tile, packed, size);
+        return img;
+    }
 
     // 1. Mock / generated icons: tinted tile + white glyph (dark: near-black tile, glyph in the app
     //    colour; tinted: glyph in the tint colour).
@@ -333,22 +384,7 @@ QImage TesseraImageProvider::renderAppIcon(const QString &icon, const QColor &ti
             src = renderFile(path, size);
     }
     if (!src.isNull()) {
-        // Full-bleed artwork (opaque corners region) is clipped to the tile;
-        // anything else sits on a light plate like a sticker.
-        const int inset = qMax(1, size / 12);
-        const bool fullBleed = qAlpha(src.pixel(inset, inset)) > 200 && qAlpha(src.pixel(size - inset, inset)) > 200
-            && qAlpha(src.pixel(inset, size - inset)) > 200;
-        if (fullBleed) {
-            p.setClipPath(tile);
-            p.drawImage(0, 0, src);
-        } else {
-            QLinearGradient g(0, 0, 0, size);
-            g.setColorAt(0, QColor(0xfb, 0xfb, 0xfd));
-            g.setColorAt(1, QColor(0xe9, 0xeb, 0xef));
-            p.fillPath(tile, g);
-            const qreal s = size * 0.80;
-            p.drawImage(QRectF((size - s) / 2, (size - s) / 2, s, s), src);
-        }
+        drawOnTile(p, tile, src, size);
         return img;
     }
 
@@ -428,6 +464,8 @@ QImage TesseraImageProvider::requestImage(const QString &id, QSize *size, const 
             style.tint = QColor(QLatin1Char('#') + tint);
         style.dynamic = param("dynamic");
         style.date = QDate::fromString(param("date"), Qt::ISODate);
+        style.pack = param("pack");
+        style.appId = rest;
         out = renderAppIcon(param("icon"), color.isEmpty() ? QColor() : QColor(QLatin1Char('#') + color),
                             param("glyph"), param("name"), s, style);
     }

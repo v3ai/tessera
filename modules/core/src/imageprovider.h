@@ -9,7 +9,7 @@
 //
 //   icon/<freedesktop-name>?color=rrggbb      monochrome (symbolic) icon recoloured
 //   appicon/<appId>?icon=..&color=..&glyph=..&name=..
-//                  [&appearance=dark|tinted&tint=RRGGBB][&dynamic=date&date=YYYY-MM-DD]
+//                  [&appearance=dark|tinted&tint=RRGGBB][&dynamic=date&date=YYYY-MM-DD][&pack=<id>]
 //                                             app icon on a continuous-corner tile
 //                                             (use AppModel's iconSource role / AppIcon)
 //
@@ -20,6 +20,9 @@
 // variant the base icon is drawn as is. Generated tiles (mock glyphs, letters) have their own dark
 // form (near-black tile, glyph in the app colour) and tinted form (glyph in the tint colour).
 // dynamic=date draws a calendar tile with the weekday and day of `date` (default: today).
+// pack=<id> (iconpacks.h): the pack's picture of the app comes before all of this. It may bring its own
+// <appId>-dark / <appId>-tinted; without a tinted one the picture is greyed and tinted. An app the
+// pack has no picture for is drawn as if there were no pack.
 class TesseraImageProvider : public QQuickImageProvider
 {
 public:
@@ -36,6 +39,8 @@ public:
         QColor tint;          // tinted: the user's colour (default hue 210)
         QString dynamic;      // "date": live calendar tile
         QDate date;           // dynamic date (default today)
+        QString pack;         // icon pack id, "" = none
+        QString appId;        // the app to look up in the pack
     };
     static QImage renderAppIcon(const QString &icon, const QColor &tint, const QString &glyph,
                                 const QString &name, int size);

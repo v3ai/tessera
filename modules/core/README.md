@@ -190,6 +190,8 @@ ScrollPhysics { id: sp; viewportSize: list.height; maximum: list.contentHeight -
   (`LiveSettings.iconTintHue`); `effectiveSource` is `source` + `appearance=..&tint=RRGGBB`. The provider
   uses `<stem>-dark.<ext>` / `<stem>-tinted.<ext>` next to the icon file or the theme icons
   `<name>-dark` / `<name>-tinted`, falls back to the base icon; generated tiles have dark/tinted forms.
+- Icon packs (docs/ICON-PACKS.md): `AppIcon.pack` (`LiveSettings.iconPack`, key `homescreen.iconPack`) adds `pack=<id>`;
+  the provider draws `<packs>/<id>/<appId>.svg|png` first and the app's own icon when the pack has none.
 - Live calendar icon: `dynamicIcon` role "date" (org.tessera.Calendar, the mock calendar, or
   `X-Tessera-DynamicIcon=date`); `AppIcon` adds `date=` from `Clock`, so the tile changes at midnight.
 - Mock mode draws the first-party apps' own artwork (`apps/<app>/assets/icon.svg` from

@@ -3,6 +3,7 @@
 
 #include "devicecapabilities.h"
 #include "haptics.h"
+#include "iconpacks.h"
 #include "session.h"
 #include "settingsstore.h"
 #include "shellstate.h"
@@ -229,6 +230,8 @@ void LiveSettings::refresh()
             style = QStringLiteral("default");
         updQuiet(m_iconStyle, style, iconFlag);
         updQuiet(m_iconTintHue, ((s->value(QStringLiteral("homescreen.iconTint"), 210).toInt() % 360) + 360) % 360, iconFlag);
+        const QString pack = s->value(QStringLiteral("homescreen.iconPack"), QString()).toString();
+        updQuiet(m_iconPack, IconPacks::isSafeName(pack) ? pack : QString(), iconFlag);
     }
     {
         static const char *const kbKeys[] = {"keyboard.autoCapitalization", "keyboard.autoCorrection", "keyboard.predictive",

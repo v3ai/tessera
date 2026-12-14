@@ -6,6 +6,7 @@
 // "tinted" ("auto" follows ShellState.darkMode, "light" is "default"); the provider picks the
 // app's -dark / -tinted artwork and falls back to the base icon. Calendar-style apps
 // (dynamicIcon "date") draw Clock's weekday and day and change at midnight.
+// Icon pack (LiveSettings.iconPack, docs/ICON-PACKS.md): its picture of the app comes first.
 import QtQuick
 
 Item {
@@ -26,15 +27,17 @@ Item {
     }
     // Colour of the tinted appearance (LiveSettings.iconTintHue).
     property color tint: Qt.hsva(LiveSettings.iconTintHue / 360, 150 / 255, 1, 1)
-    // The image actually requested: `source` plus appearance, tint and (for date icons) the day.
-    readonly property string effectiveSource: _decorate(source, appearance, tint, _day)
+    // Icon pack id, "" = the apps' own icons.
+    property string pack: LiveSettings.iconPack
+    // The image actually requested: `source` plus appearance, tint, (for date icons) the day and the pack.
+    readonly property string effectiveSource: _decorate(source, appearance, tint, _day, pack)
 
     // Only date icons depend on the clock; the string changes once a day, so the image reloads at midnight.
     readonly property string _day: source.indexOf("dynamic=date") > 0 ? Qt.formatDate(Clock.now, "yyyy-MM-dd") : ""
 
     // Pure in its arguments: bindings update in no fixed order, so a stale _day (from the previous
     // source) must not leak into a new one.
-    function _decorate(src: var, look: var, colour: var, day: var): var {
+    function _decorate(src: var, look: var, colour: var, day: var, fromPack: var): var {
         if (src.indexOf("image://tessera/appicon/") !== 0)
             return src
         if (src.indexOf("dynamic=date") < 0)
@@ -46,6 +49,8 @@ Item {
             extra.push("tint=" + colour.toString().substring(1, 7))
         if (day.length > 0)
             extra.push("date=" + day)
+        if (fromPack.length > 0)
+            extra.push("pack=" + fromPack)
         if (extra.length === 0)
             return src
         return src + (src.indexOf("?") >= 0 ? "&" : "?") + extra.join("&")

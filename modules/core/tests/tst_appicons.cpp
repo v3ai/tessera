@@ -248,6 +248,54 @@ private Q_SLOTS:
         const QImage plain = provider.requestImage(id, &size, QSize(64, 64));
         QVERIFY(at(plain, 32, 32).red() > 200);
     }
+
+    // Icon packs (docs/ICON-PACKS.md): the pack's picture first, everything else as without a pack.
+    void iconPackPicturesComeFirst()
+    {
+        const QString root = m_tmp.filePath(QStringLiteral("packs"));
+        qputenv("TESSERA_ICON_PACKS", root.toUtf8());
+        QVERIFY(write(root + "/red-1/org.example.App.svg", square("#FF0000")));
+        QVERIFY(write(root + "/red-1/org.example.App-dark.svg", square("#800000")));
+        QVERIFY(write(root + "/red-1/org.tessera.Phone.svg", square("#FF0000")));
+        QVERIFY(write(m_tmp.filePath("packbase/icon.svg"), square("#00FF00")));
+        QVERIFY(write(m_tmp.filePath("outside/org.example.App.svg"), square("#0000FF")));
+        const QString own = m_tmp.filePath(QStringLiteral("packbase/icon.svg"));
+        auto render = [&](const char *pack, const char *app, const char *look = "") {
+            Style s = style(look, QColor(0x40, 0x80, 0xff));
+            s.pack = QString::fromLatin1(pack);
+            s.appId = QString::fromLatin1(app);
+            return TesseraImageProvider::renderAppIcon(own, QColor(), QString(), QStringLiteral("App"), 64, s);
+        };
+        const QImage red = render("red-1", "org.example.App");
+        QCOMPARE(at(red, 32, 32), QColor(255, 0, 0));
+        QCOMPARE(qAlpha(red.pixel(0, 0)), 0); // on the tile like every other icon
+        QCOMPARE(at(render("red-1", "org.example.App", "dark"), 32, 32), QColor(128, 0, 0));
+        const QColor tinted = at(render("red-1", "org.example.App", "tinted"), 32, 32);
+        QVERIFY2(hueNear(tinted, 220), qPrintable(tinted.name()));
+        // The mock apps stand for the real ones.
+        QCOMPARE(at(render("red-1", "org.tessera.mock.phone"), 32, 32), QColor(255, 0, 0));
+        // No picture, no such pack, names that point elsewhere: the app's own icon.
+        QCOMPARE(at(render("red-1", "org.example.Other"), 32, 32), QColor(0, 255, 0));
+        QCOMPARE(at(render("gone", "org.example.App"), 32, 32), QColor(0, 255, 0));
+        QCOMPARE(at(render("../outside", "org.example.App"), 32, 32), QColor(0, 255, 0));
+        QCOMPARE(at(render("red-1", "../../outside/org.example.App"), 32, 32), QColor(0, 255, 0));
+        // The calendar keeps today's date until a pack brings a picture for it.
+        Style date = style("");
+        date.dynamic = QStringLiteral("date");
+        date.date = QDate(2026, 6, 1);
+        const QImage plain = TesseraImageProvider::renderAppIcon(own, QColor(), QString(), QString(), 64, date);
+        date.pack = QStringLiteral("red-1");
+        date.appId = QStringLiteral("org.tessera.Calendar");
+        QCOMPARE(TesseraImageProvider::renderAppIcon(own, QColor(), QString(), QString(), 64, date), plain);
+        QVERIFY(write(root + "/red-1/org.tessera.Calendar.svg", square("#FF0000")));
+        QCOMPARE(at(TesseraImageProvider::renderAppIcon(own, QColor(), QString(), QString(), 64, date), 32, 32), QColor(255, 0, 0));
+        // Through the URL the shell asks for.
+        TesseraImageProvider provider;
+        QSize size;
+        QCOMPARE(at(provider.requestImage(QStringLiteral("appicon/org.example.App?icon=") + own + QStringLiteral("&pack=red-1"),
+                                          &size, QSize(64, 64)), 32, 32), QColor(255, 0, 0));
+        qunsetenv("TESSERA_ICON_PACKS");
+    }
 };
 
 QTEST_MAIN(TestAppIcons)

@@ -4,6 +4,11 @@ Changes to `modules/core`, `shell/` and `cmake/` that modules may adopt. Each
 request's outcome is recorded in `docs/core-requests/<module>.md` under
 "Core status".
 
+## icon packs (core, settings)
+
+- `AppIcon.pack` (default `LiveSettings.iconPack`, key `homescreen.iconPack`): the installed pack's picture of an
+  app replaces its icon wherever `AppIcon` draws it. Nothing to adopt. docs/ICON-PACKS.md.
+
 ## Qt 6.12.1: JavaScript runs in the interpreter (core/qt-6.12.1-jit)
 
 - `modules/core/src/qtquirks.h`, `tessera::applyQtQuirks()`: called by the shell, tessera-qmltest
