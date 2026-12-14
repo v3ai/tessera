@@ -51,8 +51,8 @@ Item {
     // to the power menu, so power off stays reachable from every state of the overlay.
     readonly property bool handlesPowerButton: LiveSettings.voicePressPower && VoiceEngine.available && allowedNow
                                                && !ShellState.voiceOpen
-    // Vera may run now: the screen is on, no call, and not locked unless "Allow Vera When Locked".
-    readonly property bool allowedNow: ShellState.screenOn && ShellState.setupComplete && !ShellState.callActive
+    // Vera may run now: she is turned on in Settings, the screen is on, no call, and not locked unless "Allow Vera When Locked".
+    readonly property bool allowedNow: LiveSettings.voiceEnabled && ShellState.screenOn && ShellState.setupComplete && !ShellState.callActive
                                        && (!ShellState.locked || LiveSettings.voiceWhenLocked)
 
     // Times that tests shorten (defaults: VeraTokens).

@@ -224,10 +224,13 @@ TestCase {
 
     // voice.*: Vera options, defaults and live updates.
     function test_voice_options() {
+        compare(LiveSettings.voiceEnabled, false)
         compare(LiveSettings.voiceWakeWord, true)
         compare(LiveSettings.voicePressPower, true)
         compare(LiveSettings.voiceWhenLocked, true)
         compare(LiveSettings.voiceSpeakReplies, "silent")
+        ExternalSettings.writeJson("voice.enabled", true)
+        tryCompare(LiveSettings, "voiceEnabled", true, within)
         ExternalSettings.writeJson("voice.pressPower", false)
         tryCompare(LiveSettings, "voicePressPower", false, within)
         ExternalSettings.writeJson("voice.wakeWord", false)

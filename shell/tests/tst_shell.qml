@@ -111,6 +111,24 @@ Item {
         // Vera: slot "voice" sits above apps and the lock screen, below the call UI and the power menu.
         // Holding power starts her, power + volume up opens the power menu; voice.pressPower off puts
         // the old long press back; "Hey Vera" follows the setting, the screen, setup and calls.
+        function turnVeraOn() {
+            ExternalSettings.writeJson("voice.enabled", true)
+            tryCompare(LiveSettings, "voiceEnabled", true, 3000 * Session.timeoutScale)
+        }
+        // As it comes: the assistant is off, holding power is the power menu and nothing listens.
+        function test_assistantIsOffByDefault() {
+            verify(ExternalSettings.begin())
+            ShellState.setupComplete = true
+            HardwareKeys.longPressMs = 60
+            compare(LiveSettings.voiceEnabled, false)
+            verify(!VoiceEngine.wakeWordEnabled)
+            holdPower()
+            tryCompare(ShellState, "powerMenuOpen", true, 3000 * Session.timeoutScale)
+            verify(!ShellState.voiceOpen)
+            ShellState.powerMenuOpen = false
+            HardwareKeys.longPressMs = 600
+            ExternalSettings.end()
+        }
         function test_voiceSlotAndTriggers() {
             const slot = findChild(shell, "slot.voice")
             verify(slot)
@@ -120,6 +138,7 @@ Item {
             const vera = findChild(shell, "voiceOverlay")
             verify(vera)
             verify(ExternalSettings.begin())
+            turnVeraOn()
             ShellState.setupComplete = true
             HardwareKeys.longPressMs = 60
             // hold power: Vera, not the power menu
@@ -161,6 +180,7 @@ Item {
         }
         function test_longPressWhileVeraIsUpOpensThePowerMenu() {
             verify(ExternalSettings.begin())
+            turnVeraOn()
             ShellState.setupComplete = true
             HardwareKeys.longPressMs = 60
             holdPower()
@@ -181,6 +201,7 @@ Item {
         }
         function test_longPressOpensThePowerMenuWhenVeraCannotRun() {
             verify(ExternalSettings.begin())
+            turnVeraOn()
             ShellState.setupComplete = true
             HardwareKeys.longPressMs = 60
             ShellState.callActive = true
@@ -204,6 +225,7 @@ Item {
             if (typeof VoiceEngine.mockSetAvailable !== "function")
                 skip("needs VoiceEngine.mockSetAvailable")
             verify(ExternalSettings.begin())
+            turnVeraOn()
             ShellState.setupComplete = true
             HardwareKeys.longPressMs = 60
             VoiceEngine.mockSetAvailable(false, "Speech recognition is not installed.")
@@ -218,6 +240,7 @@ Item {
 
         function test_wakeWordFollowsSettingScreenSetupAndCalls() {
             verify(ExternalSettings.begin())
+            turnVeraOn()
             const within = 3000 * Session.timeoutScale
             ShellState.setupComplete = true
             ShellState.locked = false
@@ -241,14 +264,18 @@ Item {
             tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
             ExternalSettings.writeJson("voice.whenLocked", false)
             tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
-            ExternalSettings.end()
+            // the assistant off (the default): nothing listens
+            ShellState.locked = false
+            tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
+            ExternalSettings.writeJson("voice.enabled", false)
+            tryCompare(VoiceEngine, "wakeWordEnabled", false, within)
+            turnVeraOn()
             // "Hey Vera" through the whole shell
-            ShellState.reset()
-            ShellState.setupComplete = true
             tryCompare(VoiceEngine, "wakeWordEnabled", true, within)
             VoiceEngine.mockWakeWord()
             tryCompare(ShellState, "voiceOpen", true, within)
             findChild(shell, "voiceOverlay").controller.close(false)
+            ExternalSettings.end()
         }
 
         // developer.perfOverlay loads the performance overlay (slot "perf") above everything, and

@@ -30,6 +30,9 @@ Writes: voiceOpen (open; closing is allowed everywhere); doNotDisturb, darkMode,
 
 ## How Vera is started
 
+Only when Settings > Vera > Voice Assistant (`voice.enabled`) is on. It is off by default: then nothing listens,
+the long power press opens the power menu, and the rest of this section does not apply.
+
 - Hold the power button (`voice.pressPower`, default on): `PowerLayer` asks `Registry.object("Vera").handlesPowerButton`
   and starts her (`open("button")`). The power menu moves to holding power and volume up together
   (`HardwareKeys.powerVolumeUpLongPress`, also when volume up is added after the long press fired). The long

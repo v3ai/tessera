@@ -245,11 +245,11 @@ Item {
                bootCritical: ShellState.locked || ShellState.ncShown > 0 }
     // Vera listens from boot (the power button and "Hey Vera" start her), so she loads early.
     LazySlot { id: voiceSlot; name: "voice"; z: 45; uri: "Tessera.Voice"; typeName: "VoiceOverlay" }
-    // "Hey Vera": only while the screen is on, setup is done, no call, and (locked) voice.whenLocked.
+    // "Hey Vera": only while the assistant is turned on (voice.enabled), the screen is on, setup is done, no call, and (locked) voice.whenLocked.
     Binding {
         target: VoiceEngine
         property: "wakeWordEnabled"
-        value: LiveSettings.voiceWakeWord && ShellState.screenOn && ShellState.setupComplete && !ShellState.callActive
+        value: LiveSettings.voiceEnabled && LiveSettings.voiceWakeWord && ShellState.screenOn && ShellState.setupComplete && !ShellState.callActive
                && (!ShellState.locked || LiveSettings.voiceWhenLocked)
     }
     LazySlot { id: ncSlot; name: "notificationcenter"; z: 50; uri: "Tessera.Notifications"; typeName: "NotificationCenter" }

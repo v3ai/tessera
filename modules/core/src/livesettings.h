@@ -57,6 +57,8 @@ class LiveSettings : public QObject
     // voice.*: Vera, the voice assistant (Tessera.Voice). wakeWord (default on), pressPower (default on:
     // holding the power button starts Vera, the power menu moves to power + volume up), speakReplies
     // ("always" | "silent" = not in silent mode | "never", default "silent"), whenLocked (default on).
+    // voice.enabled: the assistant as a whole, default off; the other voice.* keys only count while it is on
+    Q_PROPERTY(bool voiceEnabled READ voiceEnabled NOTIFY voiceOptionsChanged)
     Q_PROPERTY(bool voiceWakeWord READ voiceWakeWord NOTIFY voiceOptionsChanged)
     Q_PROPERTY(bool voicePressPower READ voicePressPower NOTIFY voiceOptionsChanged)
     Q_PROPERTY(QString voiceSpeakReplies READ voiceSpeakReplies NOTIFY voiceOptionsChanged)
@@ -134,6 +136,7 @@ public:
     bool facePrewarm() const { return m_facePrewarm; }
     bool renderLate() const { return m_renderLate; }
     bool showTouches() const { return m_showTouches; }
+    bool voiceEnabled() const { return m_voiceEnabled; }
     bool voiceWakeWord() const { return m_voiceWakeWord; }
     bool voicePressPower() const { return m_voicePressPower; }
     QString voiceSpeakReplies() const { return m_voiceSpeak; }
@@ -238,6 +241,7 @@ private:
     bool m_facePrewarm = true;
     bool m_renderLate = false;
     bool m_showTouches = false;
+    bool m_voiceEnabled = false;
     bool m_voiceWakeWord = true;
     bool m_voicePressPower = true;
     QString m_voiceSpeak = QStringLiteral("silent");

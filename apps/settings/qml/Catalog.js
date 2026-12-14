@@ -53,6 +53,7 @@ var searchOnly = [
     { title: "Blur Quality",      parent: "Display & Brightness", panel: "display",       row: "blurQualityRow",    glyph: "display",       tint: "blue",   keywords: "blur efficient full smooth performance glass material" },
     { title: "Show Touches",         parent: "Developer",         panel: "developer",     row: "showTouchesRow",    glyph: "developer",     tint: "gray",   keywords: "touch points finger ring pointer debug display taps gesture bezel" },
     { title: "Performance Overlay", parent: "Developer",         panel: "developer",     row: "perfOverlayRow",    glyph: "developer",     tint: "gray",   keywords: "fps frame time gpu load jank stutter dropped frames debug" },
+    { title: "Voice Assistant",   parent: "Vera",             panel: "vera",          row: "assistantRow",      glyph: "vera",          tint: "indigo", keywords: "vera hey turn on off enable disable speech microphone listen" },
     { title: "Listen for \u201cHey Vera\u201d", parent: "Vera",     panel: "vera",          row: "wakeWordRow",       glyph: "vera",          tint: "indigo", keywords: "wake word phrase voice assistant microphone" },
     { title: "Press and Hold Power for Vera", parent: "Vera",    panel: "vera",          row: "pressPowerRow",     glyph: "vera",          tint: "indigo", keywords: "side button power key voice assistant power menu" },
     { title: "Allow Vera When Locked", parent: "Vera",           panel: "vera",          row: "whenLockedRow",     glyph: "vera",          tint: "indigo", keywords: "lock screen voice assistant" },

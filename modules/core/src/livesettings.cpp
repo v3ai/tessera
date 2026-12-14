@@ -198,6 +198,7 @@ void LiveSettings::refresh()
     upd(m_showTouches, s->value(QStringLiteral("developer.showTouches"), false).toBool(), &LiveSettings::showTouchesChanged);
     {
         bool voiceFlag = false;
+        updQuiet(m_voiceEnabled, s->value(QStringLiteral("voice.enabled"), false).toBool(), voiceFlag);
         updQuiet(m_voiceWakeWord, s->value(QStringLiteral("voice.wakeWord"), true).toBool(), voiceFlag);
         updQuiet(m_voicePressPower, s->value(QStringLiteral("voice.pressPower"), true).toBool(), voiceFlag);
         updQuiet(m_voiceWhenLocked, s->value(QStringLiteral("voice.whenLocked"), true).toBool(), voiceFlag);

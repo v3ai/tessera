@@ -22,6 +22,7 @@ Item {
 
         function init() {
             verify(ExternalSettings.begin())
+            setSetting("voice.enabled", true, "voiceEnabled", true)      // the assistant is off by default
             ShellState.reset()
             ShellState.setupComplete = true
             Haptics.enabled = true
@@ -103,6 +104,19 @@ Item {
             setSetting("voice.whenLocked", false, "voiceWhenLocked", false)
             ShellState.locked = true
             verify(!top.vera.handlesPowerButton)
+        }
+
+        // voice.enabled off (the default): no way in, not by the button, the phrase or open()
+        function test_assistantOffDoesNothing() {
+            setSetting("voice.enabled", false, "voiceEnabled", false)
+            verify(!top.vera.handlesPowerButton)
+            top.vera.open("button")
+            verify(!ShellState.voiceOpen)
+            VoiceEngine.wakeWordEnabled = true
+            VoiceEngine.mockWakeWord()
+            wait(50)
+            verify(!ShellState.voiceOpen)
+            compare(VoiceEngine.state, "idle")
         }
 
         function test_hintShowsWhenStartedByTheButton() {

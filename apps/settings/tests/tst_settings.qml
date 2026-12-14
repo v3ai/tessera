@@ -64,6 +64,15 @@ TestCase {
         verify(findChild(root(), "row-vera"))
         const p = open("vera")
         compare(p.objectName, "veraPage")
+        // off until it is turned on; the other rows wait for it
+        compare(PrefsStore.value("voice.enabled", false), false)
+        compare(findChild(findChild(p, "assistantRow"), "rowSwitch").checked, false)
+        for (const name of ["wakeWordRow", "pressPowerRow", "voiceRepliesRow", "whenLockedRow"])
+            verify(!findChild(p, name).enabled, name)
+        tapSwitch(p, "assistantRow")
+        compare(PrefsStore.value("voice.enabled"), true)
+        for (const name of ["wakeWordRow", "pressPowerRow", "voiceRepliesRow", "whenLockedRow"])
+            verify(findChild(p, name).enabled, name)
         compare(PrefsStore.value("voice.wakeWord", true), true)
         compare(PrefsStore.value("voice.pressPower", true), true)
         compare(PrefsStore.value("voice.whenLocked", true), true)
@@ -97,6 +106,7 @@ TestCase {
         tryCompare(nav, "depth", 2, 3000)
         compare(findChild(findChild(nav.currentPage, "voiceRepliesRow"), "rowValue").text, "Always")
         PrefsStore.setValue("voice.speakReplies", "silent")
+        PrefsStore.setValue("voice.enabled", false)
         nav.pop()
         tryCompare(nav, "depth", 1, 3000)
         // search
