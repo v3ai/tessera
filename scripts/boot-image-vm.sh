@@ -49,12 +49,21 @@ in_root apt-get install -y -q --no-install-recommends "$package" || echo "the ke
 release=$(ls "$root/usr/lib/modules" | grep -vxF "$before")
 printf 'virtio_gpu\nvirtio_blk\nvirtio_pci\n' >> "$root/etc/initramfs-tools/modules"
 in_root update-initramfs -c -k "$release"
-cp "$root/boot/vmlinuz-$release" "$work/kernel"
 cp "$root/boot/initrd.img-$release" "$work/initrd"
-if gzip -t "$work/kernel" 2>/dev/null; then
-	mv "$work/kernel" "$work/kernel.gz"
-	gunzip "$work/kernel.gz"
-fi
+# Ubuntu's kernel is an EFI program that unpacks itself; the machine has no EFI, so unpack it here.
+python3 - "$root/boot/vmlinuz-$release" "$work/kernel" <<'EOF'
+import struct, subprocess, sys
+data = open(sys.argv[1], "rb").read()
+if data[:2] == b"MZ" and data[4:8] == b"zimg":
+    start, size = struct.unpack("<II", data[8:16])
+    tool = data[24:56].split(b"\0")[0].decode().replace("zstd22", "zstd")
+    data = subprocess.run([tool, "-dc"], input=data[start:start + size], stdout=subprocess.PIPE).stdout
+elif data[:2] == b"\x1f\x8b":
+    data = subprocess.run(["gzip", "-dc"], input=data, stdout=subprocess.PIPE, check=True).stdout
+if data[56:60] != b"ARM\x64":
+    sys.exit("no arm64 kernel in " + sys.argv[1])
+open(sys.argv[2], "wb").write(data)
+EOF
 
 # The machine looks at itself shortly before the end, writes it down and switches itself off.
 cat > "$root/usr/local/sbin/boot-report" <<'EOF'
@@ -102,7 +111,7 @@ accel="-accel tcg,thread=multi -cpu max,pauth-impdef=on"
 echo "starting: kernel $release, $accel"
 # The arguments that decide what is on the screen are the phone's (device.conf).
 # shellcheck disable=SC2086
-timeout $((up + 900)) qemu-system-aarch64 -M virt,gic-version=max $accel -smp 4 -m 6G \
+timeout $((up + 600)) qemu-system-aarch64 -M virt,gic-version=max $accel -smp 4 -m 6G \
 	-kernel "$work/kernel" -initrd "$work/initrd" \
 	-append "root=LABEL=vera-root console=ttyAMA0 console=tty0 quiet splash plymouth.ignore-serial-consoles plymouth.splash=tessera logo.nologo loglevel=3 systemd.show_status=false udev.log_level=3 vt.global_cursor_default=0" \
 	-drive "file=$work/root.img,format=raw,if=virtio,cache=unsafe" \
@@ -112,7 +121,7 @@ timeout $((up + 900)) qemu-system-aarch64 -M virt,gic-version=max $accel -smp 4 
 vm=$!
 
 python3 - "$work/qmp" "$out" "$vm" <<'EOF' || true
-# A picture of the screen every 20 seconds, as long as it changes.
+# A picture of the screen every 10 seconds, as long as it changes.
 import hashlib, json, os, socket, sys, time
 path, out, vm = sys.argv[1], sys.argv[2], int(sys.argv[3])
 start, last = time.time(), None
@@ -141,7 +150,7 @@ while True:
         last = digest
     else:
         print(answer)
-    time.sleep(20)
+    time.sleep(10)
 EOF
 wait "$vm" || echo "the machine did not switch itself off"
 
