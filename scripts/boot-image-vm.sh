@@ -42,7 +42,10 @@ in_root() {
 }
 before=$(ls "$root/usr/lib/modules")
 in_root apt-get update -q
-in_root apt-get install -y -q --no-install-recommends linux-image-generic || echo "the kernel's hooks failed; going on"
+# The kernel alone: linux-image-generic also brings the firmware of every PC. Its download stays outside.
+package=$(in_root apt-cache depends --important linux-image-generic | sed -n 's/^ *Depends: \(linux-image-[0-9].*\)/\1/p' | head -n 1)
+mount -t tmpfs tmpfs "$root/var/cache/apt"
+in_root apt-get install -y -q --no-install-recommends "$package" || echo "the kernel's hooks failed; going on"
 release=$(ls "$root/usr/lib/modules" | grep -vxF "$before")
 printf 'virtio_gpu\nvirtio_blk\nvirtio_pci\n' >> "$root/etc/initramfs-tools/modules"
 in_root update-initramfs -c -k "$release"
