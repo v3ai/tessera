@@ -14,7 +14,8 @@
 // older Qt only as "linux-dmabuf-unstable-v1" (v3; Ubuntu 26.04 has Qt 6.10, and
 // packaging/deb/qt6-wayland builds this plugin, which Ubuntu leaves out). The v3 plugin
 // stops without bind-display unless QT_WAYLAND_IGNORE_BIND_DISPLAY is set, so
-// configureEnvironment sets it when it chooses v3. wl_shm is
+// configureEnvironment sets it when it chooses v3, and v3 comes without wayland-egl,
+// which crashes with that variable set. wl_shm is
 // always served by the compositor itself (the fallback for shm clients).
 //
 // main.cpp sets QT_WAYLAND_HARDWARE_INTEGRATION to choose(...) before the

@@ -67,7 +67,7 @@ private Q_SLOTS:
         QTest::newRow("nested wayland") << qt612 << QByteArray("wayland") << false
                                         << QByteArray("linux-dmabuf-v1;wayland-egl");
         QTest::newRow("older Qt") << QStringList{QStringLiteral("wayland-egl"), QStringLiteral("linux-dmabuf-unstable-v1")}
-                                  << QByteArray("eglfs") << false << QByteArray("linux-dmabuf-unstable-v1;wayland-egl");
+                                  << QByteArray("eglfs") << false << QByteArray("linux-dmabuf-unstable-v1");
         // No dmabuf plugin (desktop Qt 6.10): leave Qt's default alone.
         QTest::newRow("no dmabuf") << QStringList{QStringLiteral("wayland-egl")} << QByteArray("xcb") << false
                                    << QByteArray();
@@ -113,8 +113,9 @@ private Q_SLOTS:
         }
         qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
         qunsetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY");
+        // without wayland-egl: with the variable set it crashes on the first buffer it sees
         QCOMPARE(ClientBuffers::configureEnvironment({dir.path()}, "eglfs", false),
-                 QByteArray("linux-dmabuf-unstable-v1;wayland-egl"));
+                 QByteArray("linux-dmabuf-unstable-v1"));
         QCOMPARE(qgetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY"), QByteArray("1"));
         // a value the user set stays
         qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");

@@ -37,19 +37,20 @@ QByteArray choose(const QStringList &available, const QByteArray &platform, bool
     const bool egl = platform.startsWith("eglfs") || platform.startsWith("wayland") || platform.startsWith("xcb");
     if (!egl)
         return {};
-    QByteArrayList keys;
     // One zwp_linux_dmabuf_v1 global only: both plugins register it.
-    if (available.contains(QLatin1String(kDmabuf)))
-        keys << kDmabuf;
-    else if (available.contains(QLatin1String(kDmabufLegacy)))
-        keys << kDmabufLegacy;
-    if (keys.isEmpty())
-        return {}; // nothing better than Qt's default
-    // Keep wl_drm for older Mesa and clients that still look for it; it fails
-    // harmlessly where bind-display is gone.
-    if (available.contains(QLatin1String(kWaylandEgl)))
-        keys << kWaylandEgl;
-    return keys.join(';');
+    if (available.contains(QLatin1String(kDmabuf))) {
+        // Keep wl_drm for older Mesa and clients that still look for it; it fails
+        // harmlessly where bind-display is gone.
+        if (available.contains(QLatin1String(kWaylandEgl)))
+            return QByteArray(kDmabuf) + ';' + kWaylandEgl;
+        return kDmabuf;
+    }
+    // The v3 plugin alone: it needs QT_WAYLAND_IGNORE_BIND_DISPLAY (configureEnvironment),
+    // and with that set wayland-egl starts half way, without eglQueryWaylandBufferWL, and
+    // crashes on the first buffer it is asked about (Qt 6.10, Mesa 26).
+    if (available.contains(QLatin1String(kDmabufLegacy)))
+        return kDmabufLegacy;
+    return {}; // nothing better than Qt's default
 }
 
 QByteArray configureEnvironment(const QStringList &pluginDirs, const QByteArray &platform, bool softwareRenderer)
@@ -63,7 +64,7 @@ QByteArray configureEnvironment(const QStringList &pluginDirs, const QByteArray 
     qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", value);
     // The v3 plugin gives up without eglBindWaylandDisplayWL, which Mesa 26 no longer has,
     // although dma-buf import does not need it. Qt reads this variable for that case.
-    if (value.startsWith(kDmabufLegacy) && !qEnvironmentVariableIsSet("QT_WAYLAND_IGNORE_BIND_DISPLAY"))
+    if (value == kDmabufLegacy && !qEnvironmentVariableIsSet("QT_WAYLAND_IGNORE_BIND_DISPLAY"))
         qputenv("QT_WAYLAND_IGNORE_BIND_DISPLAY", "1");
     return value;
 }
