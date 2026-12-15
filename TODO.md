@@ -16,6 +16,12 @@ Last updated 2026-12-15.
     `vera-session.service` killed its own session (systemd hangs up the terminal before every command of
     a unit, so the `ExecStartPost=` commands sent it SIGHUP). Fixed; the same image with the fixed units
     reaches the welcome screen in a virtual machine (`boot-test.yml`). Do not flash that image again.
+  - **Flash next:** `images.yml` run 49638255328 (commit ff13617, artifact `image-fairphone-fp4`, kept until
+    2026-12-29): apps on the GPU through the rebuilt qt6-wayland. In the virtual machine: welcome screen,
+    `client buffers: linux-dmabuf-unstable-v1`, no restarts (boot-test run 49645763086). Do not flash runs
+    49606865648 or 49624351693 (the first draws apps on the CPU, the second crashes the session).
+  - The welcome greeting shows empty boxes for one script: a font is missing from the Ubuntu image
+    (`qt.text.font.db: OpenType support missing for "Inter", script 11`).
   - **Started on the phone 2026-12-15** (run 49401946795, commit aa244f0): boots to the shell, which draws on
     the GPU at 60 fps, but slower than 0.7.5 in apps. The phone's report: every app has `gpu=0` (no
     /dev/dri open), `client buffers: Qt default`, Mesa `failed to create dri2 screen` in each app.
