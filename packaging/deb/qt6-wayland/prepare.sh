@@ -22,16 +22,9 @@ echo "$multiarch/cmake/Qt6WaylandCompositor/Qt6QWaylandDmabufClientBufferIntegra
 	>> debian/qt6-wayland-dev.install
 
 # No documentation: it needs Qt's documentation tools, and the phone has no use for it.
-python3 -I - <<'PY'
-import re
-paras = open('debian/control').read().strip('\n').split('\n\n')
-keep = [p for p in paras if not re.search(r'^Package: qt6-wayland-doc', p, re.M)]
-src = re.sub(r'^Build-Depends-Indep:.*(\n[ \t].*)*\n', '', keep[0], flags=re.M)
-open('debian/control', 'w').write('\n\n'.join([src] + keep[1:]) + '\n')
-rules = open('debian/rules').read()
-rules = re.sub(r'^override_dh_auto_(build|install)-indep:\n(\t.*\n|[ \t]+.*\n)*\n?', '', rules, flags=re.M)
-open('debian/rules', 'w').write(rules)
-PY
+# perl-base is essential, so it is there in every build container.
+perl -0777 -i -pe 's/\n\nPackage: qt6-wayland-doc.*?(?=\n\nPackage: |\z)//sg; s/^Build-Depends-Indep:.*\n(?:[ \t].*\n)*//m' debian/control
+perl -0777 -i -pe 's/^override_dh_auto_(?:build|install)-indep:\n(?:\t.*\n)*\n?//mg' debian/rules
 rm -f debian/qt6-wayland-doc*
 grep -q 'linux-dmabuf' debian/qt6-wayland.install
 ! grep -q '^Package: qt6-wayland-doc' debian/control
