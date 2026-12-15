@@ -186,6 +186,9 @@ jobs:
             sources: packaging/deb/sherpa-onnx
           - name: libcamera
             sources: packaging/deb/libcamera
+          # with the linux-dmabuf plugin, so apps draw on the GPU; Vera is built against it
+          - name: qt-wayland
+            sources: packaging/deb/qt6-wayland
           # iio-sensor-proxy is built against libssc, in this order
           - name: sensors
             sources: packaging/deb/libssc packaging/deb/iio-sensor-proxy

@@ -2,7 +2,7 @@
 
 Open items with their current status, so work can pick up where it stopped. Move an item to
 **Done** with the commit or release that finished it; drop it from Done after the next release.
-Last updated 2026-12-14.
+Last updated 2026-12-15.
 
 ## In progress
 
@@ -16,15 +16,20 @@ Last updated 2026-12-14.
     `vera-session.service` killed its own session (systemd hangs up the terminal before every command of
     a unit, so the `ExecStartPost=` commands sent it SIGHUP). Fixed; the same image with the fixed units
     reaches the welcome screen in a virtual machine (`boot-test.yml`). Do not flash that image again.
-  - **Flash this one:** `images.yml` run 49401946795 (commit aa244f0, artifact `image-fairphone-fp4`, kept until
-    2026-12-28), with the session fix, the new power-off slider and the assistant off. It reaches the welcome
-    screen in the virtual machine as built; not yet started on a phone.
+  - **Started on the phone 2026-12-15** (run 49401946795, commit aa244f0): boots to the shell, which draws on
+    the GPU at 60 fps, but slower than 0.7.5 in apps. The phone's report: every app has `gpu=0` (no
+    /dev/dri open), `client buffers: Qt default`, Mesa `failed to create dri2 screen` in each app.
+    Music first shows a larger layout, then fits the screen (cause not known yet; a `WAYLAND_DEBUG`
+    capture was asked for). hexagonrpcd writes 1672 journal lines in 6 min; 81voltd fails.
   - `boot-test.yml` starts a finished image in a virtual machine and keeps its journal and pictures of the
     screen (`gh workflow run boot-test.yml -f run=<images run>`). To do: make it a step of `images.yml`,
     so an image that does not reach the welcome screen fails the build.
-  - Apps draw on the CPU: Ubuntu's `qt6-wayland` has no linux-dmabuf client buffer plugin, and Mesa 26 lacks
-    what Qt's default one needs (`EGL_WL_bind_wayland_display`, seen in the virtual machine). Build that
-    plugin ourselves; check on the phone with `session.log` ("client buffers:").
+  - **Apps draw on the CPU** (confirmed on the phone): Ubuntu's `qt6-wayland` is built without the
+    linux-dmabuf client buffer plugin (its configure test runs before EGL is looked for: "Failed because
+    EGL::EGL not found" in the Debian build log), and Mesa 26 lacks what Qt's default one needs
+    (`EGL_WL_bind_wayland_display`). Fixed by `packaging/deb/qt6-wayland` (Ubuntu's source plus a
+    one-line patch, the "qt-wayland" part of `images.yml`). Check on the phone: `session.log` says
+    `client buffers: linux-dmabuf-unstable-v1;wayland-egl` and apps have /dev/dri open.
   - The kernel can freeze before the splash on some starts of the Fairphone 4 (MDSS reset, 7 of 44 in the
     report): carry sm6350-mainline/linux pull request 16 in `packaging/kernel/qcom-sm6350`.
   - Next: (1) flash it on the Fairphone 4 (the test phone may be erased) and note here what works;

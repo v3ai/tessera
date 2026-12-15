@@ -40,6 +40,7 @@ packaging/
 | `deb/tessera-voice-models` | `tessera-voice-models`, `tessera-voice-wake` |
 | `deb/sherpa-onnx` | `sherpa-onnx`, `sherpa-onnx-dev` |
 | `deb/libcamera` | Ubuntu's libcamera source package with our sensor patches and tuning files, same binary package names |
+| `deb/qt6-wayland` | Ubuntu's qt6-wayland source package with the linux-dmabuf client buffer plugin (Ubuntu's build leaves it out, so apps would draw on the CPU), same binary package names, no documentation |
 | `deb/xwayland-satellite`, `deb/lpac`, `deb/libssc`, `deb/iio-sensor-proxy` | same names; not in Ubuntu, or (`iio-sensor-proxy`) built there without Qualcomm sensor hub support |
 | `kernel/qcom-sm6350` | `linux-image-<release>`, `linux-image-vera-qcom-sm6350` (depends on the current one) |
 | `devices/fairphone-fp4` | `vera-device-fairphone-fp4`, `vera-firmware-fairphone-fp4` (in the images, not in the apt repository) |

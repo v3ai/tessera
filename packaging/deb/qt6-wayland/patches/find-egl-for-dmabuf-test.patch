@@ -1,0 +1,22 @@
+Description: Find EGL before the dma-buf client buffer test
+ The test links EGL::EGL, which nothing has looked for at that point, so it
+ fails and the linux-dmabuf-unstable-v1 compositor plugin is left out. Qt dev
+ finds EGL here too.
+Forwarded: not-needed
+---
+--- a/src/compositor/configure.cmake
++++ b/src/compositor/configure.cmake
+@@ -19,6 +19,13 @@
+ endif()
+ qt_find_package(Libdrm PROVIDED_TARGETS Libdrm::Libdrm MODULE_NAME gui QMAKE_LIB drm MARK_OPTIONAL)
+ 
++# The dma-buf test below links EGL::EGL: find it here, or the test fails and the
++# linux-dmabuf client buffer plugin is not built (upstream does the same in dev).
++if(TARGET EGL::EGL)
++    qt_internal_disable_find_package_global_promotion(EGL::EGL)
++endif()
++qt_find_package(EGL PROVIDED_TARGETS EGL::EGL MODULE_NAME gui QMAKE_LIB egl MARK_OPTIONAL)
++
+ 
+ #### Tests
+ 
