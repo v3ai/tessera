@@ -24,7 +24,7 @@ echo "$multiarch/cmake/Qt6WaylandCompositor/Qt6QWaylandDmabufClientBufferIntegra
 # No documentation: it needs Qt's documentation tools, and the phone has no use for it.
 # perl-base is essential, so it is there in every build container.
 perl -0777 -i -pe 's/\n\nPackage: qt6-wayland-doc.*?(?=\n\nPackage: |\z)//sg; s/^Build-Depends-Indep:.*\n(?:[ \t].*\n)*//m' debian/control
-perl -0777 -i -pe 's/^override_dh_auto_(?:build|install)-indep:\n(?:\t.*\n)*\n?//mg' debian/rules
+perl -0777 -i -pe 's/^override_dh_auto_(?:build|install)-indep:\n(?:[ \t].*\n)*\n?//mg' debian/rules
 rm -f debian/qt6-wayland-doc*
 grep -q 'linux-dmabuf' debian/qt6-wayland.install
 ! grep -q '^Package: qt6-wayland-doc' debian/control
