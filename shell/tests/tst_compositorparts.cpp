@@ -97,7 +97,32 @@ private Q_SLOTS:
         qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
         QCOMPARE(ClientBuffers::configureEnvironment({dir.path()}, "eglfs", false), QByteArray("linux-dmabuf-v1"));
         QCOMPARE(qgetenv("QT_WAYLAND_HARDWARE_INTEGRATION"), QByteArray("linux-dmabuf-v1"));
+        QVERIFY(!qEnvironmentVariableIsSet("QT_WAYLAND_IGNORE_BIND_DISPLAY"));
         qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
+    }
+
+    // Qt 6.10 has only the v3 plugin, which stops without eglBindWaylandDisplayWL (gone
+    // in Mesa 26) unless QT_WAYLAND_IGNORE_BIND_DISPLAY is set.
+    void clientBuffersV3IgnoresBindDisplay()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath(QStringLiteral("wayland-graphics-integration-server"));
+        for (const char *key : {"linux-dmabuf-unstable-v1", "wayland-egl"}) {
+            QFile f(dir.path() + QStringLiteral("/wayland-graphics-integration-server/libqt-wayland-compositor-%1.so").arg(QLatin1String(key)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
+        qunsetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY");
+        QCOMPARE(ClientBuffers::configureEnvironment({dir.path()}, "eglfs", false),
+                 QByteArray("linux-dmabuf-unstable-v1;wayland-egl"));
+        QCOMPARE(qgetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY"), QByteArray("1"));
+        // a value the user set stays
+        qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
+        qputenv("QT_WAYLAND_IGNORE_BIND_DISPLAY", "0");
+        ClientBuffers::configureEnvironment({dir.path()}, "eglfs", false);
+        QCOMPARE(qgetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY"), QByteArray("0"));
+        qunsetenv("QT_WAYLAND_HARDWARE_INTEGRATION");
+        qunsetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY");
     }
 
     // ------------------------------------------------------------ global versions

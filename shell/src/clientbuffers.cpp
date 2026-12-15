@@ -58,8 +58,13 @@ QByteArray configureEnvironment(const QStringList &pluginDirs, const QByteArray 
         || !qEnvironmentVariableIsEmpty("QT_WAYLAND_CLIENT_BUFFER_INTEGRATION"))
         return {};
     const QByteArray value = choose(available(pluginDirs), platform, softwareRenderer);
-    if (!value.isEmpty())
-        qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", value);
+    if (value.isEmpty())
+        return value;
+    qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", value);
+    // The v3 plugin gives up without eglBindWaylandDisplayWL, which Mesa 26 no longer has,
+    // although dma-buf import does not need it. Qt reads this variable for that case.
+    if (value.startsWith(kDmabufLegacy) && !qEnvironmentVariableIsSet("QT_WAYLAND_IGNORE_BIND_DISPLAY"))
+        qputenv("QT_WAYLAND_IGNORE_BIND_DISPLAY", "1");
     return value;
 }
 

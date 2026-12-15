@@ -28,7 +28,8 @@ Last updated 2026-12-15.
     linux-dmabuf client buffer plugin (its configure test runs before EGL is looked for: "Failed because
     EGL::EGL not found" in the Debian build log), and Mesa 26 lacks what Qt's default one needs
     (`EGL_WL_bind_wayland_display`). Fixed by `packaging/deb/qt6-wayland` (Ubuntu's source plus a
-    one-line patch, the "qt-wayland" part of `images.yml`). Check on the phone: `session.log` says
+    one-line patch, the "qt-wayland" part of `images.yml`); that plugin version also stops without
+    the extension unless `QT_WAYLAND_IGNORE_BIND_DISPLAY=1`, which the shell now sets. Check on the phone: `session.log` says
     `client buffers: linux-dmabuf-unstable-v1;wayland-egl` and apps have /dev/dri open.
   - The kernel can freeze before the splash on some starts of the Fairphone 4 (MDSS reset, 7 of 44 in the
     report): carry sm6350-mainline/linux pull request 16 in `packaging/kernel/qcom-sm6350`.

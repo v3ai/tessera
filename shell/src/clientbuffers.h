@@ -10,9 +10,11 @@
 // integration fails on the FP4 ("Failed to initialize EGL display. There is no
 // EGL_WL_bind_wayland_display extension.") and GL clients lose zero-copy buffer
 // sharing. The fix is zwp_linux_dmabuf_v1: Qt ships it as the integration
-// "linux-dmabuf-v1" (v4, with dmabuf feedback, no bind-display needed; Qt >= 6.12,
-// the FP4 runs 6.12.0), older Qt only as "linux-dmabuf-unstable-v1" (v3, needs
-// bind-display, so only useful with older Mesa). wl_shm is
+// "linux-dmabuf-v1" (v4, with dmabuf feedback, no bind-display needed; Qt >= 6.12),
+// older Qt only as "linux-dmabuf-unstable-v1" (v3; Ubuntu 26.04 has Qt 6.10, and
+// packaging/deb/qt6-wayland builds this plugin, which Ubuntu leaves out). The v3 plugin
+// stops without bind-display unless QT_WAYLAND_IGNORE_BIND_DISPLAY is set, so
+// configureEnvironment sets it when it chooses v3. wl_shm is
 // always served by the compositor itself (the fallback for shm clients).
 //
 // main.cpp sets QT_WAYLAND_HARDWARE_INTEGRATION to choose(...) before the
@@ -29,8 +31,9 @@ QStringList available(const QStringList &pluginDirs);
 // wayland, xcb; never offscreen/minimal/linuxfb or the software renderer).
 QByteArray choose(const QStringList &available, const QByteArray &platform, bool softwareRenderer);
 
-// Applies choose() to the environment if nothing is set; returns what tessera
-// asked for ("" = Qt's default / user's choice).
+// Applies choose() to the environment if nothing is set (and, for the v3 plugin,
+// QT_WAYLAND_IGNORE_BIND_DISPLAY=1 unless set); returns what tessera asked for
+// ("" = Qt's default / user's choice).
 QByteArray configureEnvironment(const QStringList &pluginDirs, const QByteArray &platform,
                                 bool softwareRenderer);
 
